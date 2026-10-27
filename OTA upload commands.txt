@@ -1,0 +1,4 @@
+#### /data folder upload to ESP via OTA
+pio run -e m5stack-core2 -v -t uploadfs --upload-port 10.1.0.141
+pio run -e m5stack-core2 -v -t uploadfs --upload-port 10.0.0.228
+pio run -t uploadfs 

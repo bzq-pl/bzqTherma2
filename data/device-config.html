@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bzqTherma2</title>
+<link rel="stylesheet" href="/style.css">
+<!--
+<style>
+body{font-family:Arial,sans-serif;background:#f2f2f2;margin:0;padding:20px;}
+.card{background:#fff;max-width:420px;margin:0 auto;padding:20px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,0.15);}
+h2{text-align:center;color:#333;}
+label{display:block;margin-top:12px;font-weight:bold;color:#444;}
+input[type=text],input[type=password]{width:100%;padding:8px;box-sizing:border-box;margin-top:4px;border:1px solid #ccc;border-radius:4px;}
+.radio-group{margin-top:8px;}
+.static-fields{display:none;margin-top:8px;border-top:1px solid #eee;padding-top:8px;}
+button{margin-top:20px;width:100%;padding:10px;background:#2c7be5;color:#fff;border:none;border-radius:4px;font-size:16px;cursor:pointer;}
+button:hover{background:#1a5fc0;}
+.link{display:block;text-align:center;margin-top:14px;padding:10px;background:#e9ecef;color:#333;border-radius:4px;text-decoration:none;font-size:14px;box-sizing:border-box;}
+.link:hover{background:#dde1e5;}
+</style>
+-->
+</head>
+<body>
+<div class="card">
+<h2>Device setup</h2>
+<form action="/save-device" method="POST">
+
+  <p class="info">MAC: <span id="mac" style="font-weight:bold;">--</span></p>
+  
+  <label>Device name</label>
+  <input type="text" id="device_name" name="device_name" required>
+
+  <label>Device id</label>
+  <input type="text" id="device_id_hex"
+       pattern="(0[xX])?[0-9a-fA-F]{1,4}"
+       title="Hex value, for example 0x00FF" required>
+  <input type="hidden" id="device_id" name="device_id">
+<!--
+  <p class="info">Software version: <span id="software_version">--</span></p>
+  <p class="info">Battery level: <span id="bat_level">--</span></p>
+  <p class="info">Battery state: <span id="bat_state">--</span></p>
+  <p class="info">Battery voltage: <span id="bat_voltage">--</span></p>
+  <p class="info">Battery current: <span id="bat_current">--</span></p>
+  <p class="info">Uptime: <span id="device_uptime">--</span></p>
+  <p class="info">Free memory: <span id="device_freemem">--</span></p>
+  <p class="info">SD Card free space: <span id="sdcard_freespace">--</span></p>
+-->
+  <table class="info-table">
+    <tr><td>Software version:</td><td id="software_version">--</td></tr>
+    <tr><td>Battery level[%]:</td><td id="bat_level">--</td></tr>
+    <tr><td>Battery state:</td><td id="bat_state">--</td></tr>
+    <tr><td>Battery voltage[V]:</td><td id="bat_voltage">--</td></tr>
+    <tr><td>Battery current[mA]:</td><td id="bat_current">--</td></tr>
+    <tr><td>Uptime:</td><td id="device_uptime">--</td></tr>
+    <tr><td>Free memory[kB]:</td><td id="device_freemem">--</td></tr>
+    <tr><td>SD Card free space[kB]:</td><td id="sdcard_freespace">--</td></tr>
+  </table>
+  <label>Screen turn off timeout:</label>
+  <input type="number" id="screen_timeout" name="screen_timeout" value="10">
+
+  <button type="submit" class="btn-primary">Save config</button>
+</form>
+<a class="link" href="/">Back to main page</a>
+</div>
+<script>
+// decimal -> hex text, for display
+function toHex(n, width) {
+  return '0x' + Number(n).toString(16).toUpperCase().padStart(width, '0');
+}
+
+// hex text -> decimal number, for saving
+function fromHex(s) {
+  return parseInt(s, 16);        // parseInt accepts the optional "0x" prefix
+}
+
+function fmtUptime(totalSeconds) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+
+  const days  = Math.floor(s / 86400);
+  const hours = Math.floor((s % 86400) / 3600);
+  const mins  = Math.floor((s % 3600) / 60);
+  const secs  = s % 60;
+
+  const p = n => String(n).padStart(2, '0');
+  return days + ' ' + p(hours) + ':' + p(mins) + ':' + p(secs);
+}
+
+async function loadCurrentConfig(){
+  try{
+    const res = await fetch('/api/device-config');
+    const data = await res.json();
+    document.getElementById('mac').textContent = data.mac;
+    document.getElementById('device_name').value = data.device_name;
+    document.getElementById('device_id_hex').value = toHex(data.device_id, 4);
+    document.getElementById('device_id').value = data.device_id;
+    document.getElementById('software_version').textContent = data.software_version;
+    document.getElementById('bat_level').textContent = data.bat_level;
+    document.getElementById('bat_state').textContent = data.bat_state;
+    document.getElementById('bat_voltage').textContent = data.bat_voltage;
+    document.getElementById('bat_current').textContent = data.bat_current;
+    document.getElementById('device_uptime').textContent = fmtUptime(data.device_uptime) + "[days HH:MM:SS]";
+    document.getElementById('device_freemem').textContent = data.device_freemem;
+    document.getElementById('sdcard_freespace').textContent = data.sdcard_freespace;
+    document.getElementById('screen_timeout').value = data.screen_timeout;
+  } catch (e) {
+    // No stored config yet, or request failed - leave the form blank.
+  }
+}
+
+// before the form is sent, copy the decimal value into the hidden field
+document.querySelector('form').addEventListener('submit', function () {
+  const hex = document.getElementById('device_id_hex').value.trim();
+  document.getElementById('device_id').value = fromHex(hex);
+});
+
+loadCurrentConfig();
+</script>
+</body>
+</html>

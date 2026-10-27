@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bzqTherma2</title>
+<link rel="stylesheet" href="/style.css">
+<!--
+<style>
+body{font-family:Arial,sans-serif;background:#f2f2f2;margin:0;padding:20px;}
+.card{background:#fff;max-width:420px;margin:0 auto;padding:20px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,0.15);}
+h2{text-align:center;color:#333;}
+.reading{margin-top:16px;text-align:center;font-size:28px;font-weight:bold;color:#2c7be5;min-height:38px;}
+.hint{text-align:center;color:#888;font-size:13px;margin-top:4px;}
+.btn-row{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;}
+button, .btn{flex:1;min-width:100px;padding:12px;border:none;border-radius:4px;font-size:16px;cursor:pointer;text-align:center;text-decoration:none;box-sizing:border-box;}
+#readBtn{background:#2c7be5;color:#fff;flex-basis:100%;}
+#readBtn:hover{background:#1a5fc0;}
+#readBtn:disabled{background:#9db8d8;cursor:default;}
+.btn-secondary{background:#e9ecef;color:#333;}
+.btn-secondary:hover{background:#dde1e5;}
+</style>
+-->
+</head>
+<body>
+<div class="card">
+<h2>bzqTherma2</h2>
+<!-- <div class="reading" id="reading">--</div> -->
+<!-- <div class="hint" id="hint">Press Read to take a measurement</div> -->
+<div class="btn-row">
+  <a class="btn btn-secondary" href="/config-device">Device</a>
+</div>
+<div class="btn-row">
+  <!-- <button id="readBtn" onclick="readSensor()">Read</button> -->
+  <a class="btn btn-secondary" href="/config-wifi">WiFi config</a>
+  <a class="btn btn-secondary" href="/config-mqtt">MQTT config</a>
+  <a class="btn btn-secondary" onclick="configErase()">Erase config</a>
+</div>
+</div>
+<script>
+function configErase(){
+  if (confirm("Are you sure you want to erase whole configuration of bzqTherm-v2?\n Press OK to confirm or Cancel to revert from erasing.") == true) {
+    window.location.href = "/config-erase";
+  }
+}
+</script>
+</body>
+</html>

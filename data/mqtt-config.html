@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="MQTT server configuration" content="width=device-width, initial-scale=1">
+<title>bzqTherma2</title>
+<link rel="stylesheet" href="/style.css">
+<!--
+<style>  
+body{font-family:Arial,sans-serif;background:#f2f2f2;margin:0;padding:20px;}
+.card{background:#fff;max-width:420px;margin:0 auto;padding:20px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,0.15);}
+h2{text-align:center;color:#333;}
+label{display:block;margin-top:12px;font-weight:bold;color:#444;}
+input[type=text],input[type=password]{width:100%;padding:8px;box-sizing:border-box;margin-top:4px;border:1px solid #ccc;border-radius:4px;}
+.radio-group{margin-top:8px;}
+.static-fields{display:none;margin-top:8px;border-top:1px solid #eee;padding-top:8px;}
+button{margin-top:20px;width:100%;padding:10px;background:#2c7be5;color:#fff;border:none;border-radius:4px;font-size:16px;cursor:pointer;}
+button:hover{background:#1a5fc0;}
+.link{display:block;text-align:center;margin-top:14px;padding:10px;background:#e9ecef;color:#333;border-radius:4px;text-decoration:none;font-size:14px;box-sizing:border-box;}
+.link:hover{background:#dde1e5;}
+.pw-wrap{position:relative;}
+.pw-wrap input{padding-right:64px;}
+.pw-toggle{position:absolute;right:4px;top:8px;width:auto;min-width:0;margin:0;padding:4px 10px;background:#e9ecef;color:#333;border:none;border-radius:4px;font-size:13px;cursor:pointer;}
+.pw-toggle:hover{background:#dde1e5;}
+</style>
+-->
+</head>
+<body>
+<div class="card">
+<h2>MQTT server configuration</h2>
+<form action="/save-mqtt" method="POST">
+  <label>Server address:</label>
+  <input type="text" id="server" name="server">
+  <label>Port:</label>
+  <input type="number" id="port" name="port" value="1883">
+  <label>User:</label>
+  <input type="text" id="user" name="user">
+  <label>Password:</label>
+  <!-- <input type="password" id="pwd" name="pwd"> -->
+  <div class="pw-wrap">
+    <input type="password" id="pwd" name="pwd" autocomplete="new-password">
+    <button type="button" class="pw-toggle" onclick="togglePw('pwd', this)">Show</button>
+  </div>
+  <label>Number of connections attempts:</label>
+  <input type="number" id="number_attempts" name="number_attempts" value="3">
+
+  <p></p>
+
+  <strong>MQTT subscription topics</strong>
+    <table class="info-table">
+    <tr><td>Reboot:</td><td id="topic_sub_reboot">--</td></tr>
+    <tr><td>Config:</td><td id="topic_sub_config">--</td></tr>
+  </table>
+
+  <strong>MQTT publish topics</strong>
+  <table class="info-table">
+    <tr><td>Last will:</td><td id="topic_pub_lastwill">--</td></tr>
+    <tr><td>Readings:</td><td id="topic_pub_readings">--</td></tr>
+    <tr><td>Config:</td><td id="topic_pub_config">--</td></tr>
+  </table>
+
+   <div id="MQTTtestResult"></div>
+
+  <button type="button" class="btn-primary" onclick="testMQTT()">Test MQTT</button>
+  <button type="submit" class="btn-primary">Save & Connect</button>
+</form>
+<a class="link" href="/">Back to main page</a>
+</div>
+<script>
+
+function togglePw(id, btn){
+  const el = document.getElementById(id);
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  btn.textContent = show ? 'Hide' : 'Show';
+}
+
+async function loadCurrentConfig(){
+  try{
+    const res = await fetch('/api/mqtt-config');
+    const data = await res.json();
+    document.getElementById('server').value = data.server;
+    document.getElementById('port').value = data.port.toFixed(0);
+    document.getElementById('user').value = data.user;
+    document.getElementById('pwd').value = data.pwd;
+    document.getElementById('topic_sub_reboot').textContent = data.topic_sub_reboot;
+    document.getElementById('topic_sub_config').textContent = data.topic_sub_config;
+    document.getElementById('topic_pub_lastwill').textContent = data.topic_pub_lastwill;
+    document.getElementById('topic_pub_readings').textContent = data.topic_pub_readings;
+    document.getElementById('topic_pub_config').textContent = data.topic_pub_config;
+    document.getElementById('number_attempts').value = data.number_attempts;
+  } catch (e) {
+    // Request failed - leave the field blank.
+  }
+}
+
+async function testMQTT(){
+  const result = document.getElementById('MQTTtestResult');
+  result.style.color = '#888';
+  result.textContent = 'Connecting...';
+  try{
+    const res = await fetch('/test-mqtt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: document.getElementById('server').value,
+        port:   parseInt(document.getElementById('port').value, 10),
+        user:   document.getElementById('user').value,
+        pwd:    document.getElementById('pwd').value
+      })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      result.style.color = '#2c7be5';
+      result.textContent = 'MQTT test passed!';
+    } else {
+      result.style.color = '#c0392b';
+      result.textContent = 'MQTT test failed: ' + (data.error || 'check MQTT settings');
+    }
+  } catch (e) {
+    console.error('testMQTT failed:', e);
+    result.style.color = '#c0392b';
+    result.textContent = 'Request failed.';
+  }
+}
+
+loadCurrentConfig();
+</script>
+</body>
+</html>
