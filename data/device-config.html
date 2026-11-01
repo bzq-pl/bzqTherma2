@@ -27,13 +27,12 @@ button:hover{background:#1a5fc0;}
 
   <p class="info">MAC: <span id="mac" style="font-weight:bold;">--</span></p>
   
-  <label>Device name</label>
-  <input type="text" id="device_name" name="device_name" required>
+  <label>Device name: <input type="text" id="device_name" name="device_name" required> </label>
 
-  <label>Device id</label>
-  <input type="text" id="device_id_hex"
+  <label>Device ID: <input type="text" id="device_id_hex"
        pattern="(0[xX])?[0-9a-fA-F]{1,4}"
        title="Hex value, for example 0x00FF" required>
+  </label>
   <input type="hidden" id="device_id" name="device_id">
 <!--
   <p class="info">Software version: <span id="software_version">--</span></p>
@@ -55,8 +54,7 @@ button:hover{background:#1a5fc0;}
     <tr><td>Free memory[kB]:</td><td id="device_freemem">--</td></tr>
     <tr><td>SD Card free space[kB]:</td><td id="sdcard_freespace">--</td></tr>
   </table>
-  <label>Screen turn off timeout:</label>
-  <input type="number" id="screen_timeout" name="screen_timeout" value="10">
+  <label>Screen turn off timeout: <input type="number" id="screen_timeout" name="screen_timeout" value="10"></label>
 
   <button type="submit" class="btn-primary">Save config</button>
 </form>

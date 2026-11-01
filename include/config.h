@@ -1,6 +1,15 @@
 #include <Preferences.h>
+#include <vector>
 
 #define CONFIG_NVS_NAMESPACE DEVICE ".cfg"
+struct strRegister {
+  uint8_t     registerID;
+  uint8_t     offset;
+  uint16_t    convid;
+  uint8_t     size;
+  std::string label;
+};
+std::vector<strRegister> hp_registers;
 
 // ---------- Config model ----------
 struct ESP32Config {
@@ -40,8 +49,12 @@ struct ESP32Config {
   uint32_t hp_frequency; // ms between two queries of all registries
   int8_t hp_rxPin;       // Pin connected to the TX pin of X10A
   int8_t hp_txPin;       // Pin connected to the RX pin of X10A
+  String hp_model;       // Heat pump model
+  int8_t hp_model_id;
+  int8_t hp_protocol;      // Heat pump protocol
+  //uint32_t* hp_keys  = nullptr;
+  std::vector<uint32_t> hp_keys;
 };
-
 ESP32Config cfg;
 
 // ---------- List full content of NVS ----------
@@ -130,9 +143,127 @@ void loadConfig() {
   cfg.mqtt_topic_subs_power = prefs.getString("mqtt_sub_power", String(MQTTtopicPrefix) + "/" + devIDhex + "/power");
   cfg.mqtt_topic_subs_config = prefs.getString("mqtt_sub_config", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/load");
 
-  Serial.printf("cfg.mqtt_lastwill = %s\n", cfg.mqtt_topic_lastwill.c_str());
-  // cfg.sensorCompensation = prefs.getInt("sens_compens", 0);
-  // cfg.sensorReadFrq = prefs.getInt("sens_frq",0);
+  cfg.hp_frequency = prefs.getInt("hp_frequency", 60);
+  cfg.hp_model = prefs.getString("hp_model", "");
+  cfg.hp_rxPin = prefs.getInt("hp_rxPin");
+  cfg.hp_txPin = prefs.getInt("hp_txPin");
+  size_t hp_keys_len = prefs.getBytesLength("hp_keys");
+  Serial.printf("[loadConfig]: hp_keys_len = %d\t #items = %d\n", hp_keys_len, hp_keys_len / sizeof(uint32_t));
+  //delete[] cfg.hp_keys; // Free previously allocated memory if any
+  //cfg.hp_keys = new uint32_t[(hp_keys_len / sizeof(uint32_t))]; // Allocate memory for the keys
+  //prefs.getBytes("hp_keys", cfg.hp_keys, hp_keys_len);
+  if (hp_keys_len != 0) {
+    cfg.hp_keys.resize(hp_keys_len / sizeof(uint32_t));
+    prefs.getBytes("hp_keys", cfg.hp_keys.data(), hp_keys_len);
+  }
+  else {
+    Serial.println("Klucz nie istnieje w NVS lub jest pusty!");
+    prefs.end();
+    return;
+  }
+  //strRegister* reg = new strRegister[hp_keys_len / sizeof(uint32_t)]; // Allocate memory for the strRegister array
+  
+  File jsonFile;
+  JsonDocument doc;
+  JsonArray array;
+  DeserializationError error;
+  // load JSON file with models of pumps to get pump ID and pump protocol
+  if (!LittleFS.begin(true)){
+    Serial.println("[loadConfig]: LittleFS mount failed");
+    return;
+  }
+
+  jsonFile = LittleFS.open("/hp/models.json", "r");
+  if (!jsonFile){
+    Serial.printf("[loadConfig]: can't open JSON file with pumps models\n");
+    return; 
+  }
+  error = deserializeJson(doc, jsonFile);
+  jsonFile.close();
+  if (error){
+    Serial.printf("[loadConfig]: file with pumps models is not correct JSON file. error: %s\n", error.c_str());
+    return; 
+  }
+  array = doc["models"];
+  boolean foundPump = false;
+  for (JsonObject pump : array) {
+    if (pump["name"] == cfg.hp_model){
+      cfg.hp_model_id = pump["id"];  
+      cfg.hp_protocol = pump["protocol"];
+      foundPump = true;
+      break;
+    }
+  }
+  if (!foundPump){
+    Serial.printf("[loadConfig]: can't find in file /hp/models.json pump definition for name: %s\n", cfg.hp_model.c_str());
+    return;
+  }
+  Serial.printf("[loadConfig]: Pump ID: %d\tProtocol: %d\n", cfg.hp_model_id, cfg.hp_protocol);
+
+  // load JSON file with configuration to get labels for registers
+  jsonFile = LittleFS.open("/hp/catalog.json", "r");
+  if (!jsonFile){
+    Serial.printf("[loadConfig]: can't open JSON file with registers catalog\n");
+    return; 
+  }
+  error = deserializeJson(doc, jsonFile);
+  jsonFile.close();
+  if (error){
+    Serial.printf("[loadConfig]: file with registers catalog is not correct JSON file. error: %s\n", error.c_str());
+    return; 
+  }
+  array = doc["entries"];
+
+  hp_registers.reserve(hp_keys_len / sizeof(uint32_t));
+
+  for (int i = 0; i < hp_keys_len / sizeof(uint32_t); i++) {
+    uint32_t key = cfg.hp_keys[i];
+    Serial.printf("[loadConfig]: handling key number %d with value %d\n", i, cfg.hp_keys[i]);
+
+    strRegister r{};
+    r.registerID = (key >> 24);
+    r.offset = (key >> 16) & 0xFF;
+    r.convid = (key >> 4) & 0x3FF;
+    r.size = (key & 0xF);
+
+    // find respective register definition 
+    boolean foundRegister = false;
+    for (JsonObject reg_def : array) {
+      boolean foundModel = false;
+      if (strtol(reg_def["reg"], NULL, 16) == r.registerID &&
+         reg_def["off"] == r.offset &&
+         reg_def["conv"] == r.convid &&
+         reg_def["size"] == r.size){
+        JsonArray models_array = reg_def["m"];
+        foundRegister = true;
+        foundModel = false;
+        for (const int model : models_array) {
+          if (model == cfg.hp_model_id){
+            r.label = reg_def["label"] | "";
+            hp_registers.push_back(r);
+            foundModel = true;
+            break;          
+          }
+        }
+        if (foundModel){ 
+          Serial.printf("[loadConfig]: for RegID: %d Offset: %d Conv: %d Size: %d Label is: %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
+          break;
+        }
+      }
+      // if(!foundModel)
+        // Serial.printf("[loadConfig]: can't find pump model ID %d in file /hp/config.json registers definition for RegID: %d Offset: %d Conv: %d Size: %d\n", cfg.hp_model_id, r.registerID, r.offset, r.convid, r.size);
+    }
+    if (!foundRegister){
+      Serial.printf("[loadConfig]: can't register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
+      return;
+    }
+    
+    // reg[i].label = strdup("Default Label"); // Placeholder, should be replaced with actual label if available
+    // Store the strRegister in a list or array as needed. This is just an example and will depend on how you want to manage the strRegister structures.
+    hp_registers.push_back(r);
+  } 
+  // File catalogJsonFile = LittleFS.open("/hp/catalog.json", "r");
+
 
   prefs.end();
 }
@@ -180,6 +311,19 @@ void saveConfig() {
   cfg.mqtt_topic_publ_conf = String(MQTTtopicPrefix) + "/" + devIDhex + "/config/show";
   cfg.mqtt_topic_subs_power = String(MQTTtopicPrefix) + "/" + devIDhex + "/power";
   cfg.mqtt_topic_subs_config = String(MQTTtopicPrefix) + "/" + devIDhex + "/config/load";
+  
+  prefs.putInt("hp_frequency", cfg.hp_frequency);
+  prefs.putInt("hp_rxPin", cfg.hp_rxPin);
+  prefs.putInt("hp_txPin", cfg.hp_txPin);
+  prefs.putString("hp_model", cfg.hp_model);
+
+  if (!cfg.hp_keys.empty()){
+    size_t keys_size = cfg.hp_keys.size() * sizeof(uint32_t);
+    size_t saved_size = prefs.putBytes("hp_keys", cfg.hp_keys.data(), keys_size);
+    if (saved_size != keys_size)
+      Serial.printf("[saveConfig] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
+  }
+  //prefs.putBytes("hp_keys", cfg.hp_keys, sizeof(cfg.hp_keys)); 
   
   prefs.end();
 }

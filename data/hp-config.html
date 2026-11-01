@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bzqTherma2 - Heat pump</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="card wide">
+<h2>Heat pump setup</h2>
+<div class="hint" id="status">Loading heat pump definitions...</div>
+
+<!-- Step 0: integration with heat pump parameters -->
+<section id="integrParam">
+  <h3>0. Integration with pump</h3>
+  <label>Rx pin: <input type="number" id="rxPin" name="rxPin"> </label>
+  <label>Tx pin: <input type="number" id="txPin" name="txPin"> </label>
+  <label>Frequeancy of read [s]: <input type="number" id="frequency" name="frequency"> </label>
+</section>
+
+<!-- Step 1: model -->
+<section id="stepModel" hidden>
+  <h3>1. Heat pump model</h3>
+  <input type="text" id="modelSearch" placeholder="Search model, e.g. EHV, ERGA, GEO, Hybrid, 11-16kW" autocomplete="off">
+  <select id="modelSelect" class="hp-list" size="8" aria-label="Heat pump model"></select>
+  <div class="hp-info" id="modelInfo"></div>
+</section>
+
+<!-- Step 2: values to query -->
+<section id="stepRegs" hidden>
+  <h3>2. Values to query</h3>
+  <div class="hp-toolbar">
+    <input type="text" id="regSearch" placeholder="Filter values, e.g. temp, pump, error" autocomplete="off">
+    <label class="chk"><input type="checkbox" id="onlySel"> Selected only</label>
+  </div>
+  <div class="hp-toolbar">
+    <button type="button" class="btn-sm" id="btnRec" title="Values recommended for this model">Recommended</button>
+    <button type="button" class="btn-sm" id="btnDef" title="Values enabled in the definition file of this model">Definition defaults</button>
+    <button type="button" class="btn-sm" id="btnAll">Select all</button>
+    <button type="button" class="btn-sm" id="btnNone">Clear</button>
+  </div>
+  <div class="hp-summary" id="summary"></div>
+  <div class="hp-warn" id="staleWarn" hidden></div>
+  <div class="reglist" id="groups"></div>
+</section>
+
+<button type="button" class="btn-primary" id="saveBtn" disabled>Save heat pump configuration</button>
+<div id="saveMsg" role="status"></div>
+<a class="link" href="/">Back to main page</a>
+</div>
+
+<script>
+// ---------------------------------------------------------------------------
+// Heat pump model and values selection.
+// Data:  /hp/models.json, /hp/catalog.json  (LittleFS, generated from definitions/*.h)
+// State: GET /api/hp-config  -> {"model":"<name>","keys":[uint32,...]}
+// Save:  POST /save-hp       <- {"model":"<name>","items":[{key,reg,off,conv,size,type,label},...]}
+// ---------------------------------------------------------------------------
+const MAX_SELECTED = 250;            // limit of values the device can query
+const FAMILY_NAMES = {
+  G: 'Gen-2 (R32, D/E series)',
+  L: 'Gen-1 (LT, Hybrid, GEO2, older D series)',
+  S: 'Protocol S (older units)',
+  R: 'Protocol S - Rotex'
+};
+
+const $ = id => document.getElementById(id);
+let models = [], entries = [];
+let modelId = -1;                    // selected model id, -1: none
+let rows = [];                       // entries of the selected model (catalog entry objects)
+let selected = new Set();            // selected entry indexes (entry.i)
+let saved = new Set();               // selection as stored on the device (to detect changes)
+let savedModel = -1;
+let boxes = new Map();               // entry.i -> checkbox element
+let savedParams = {};                 // pin and frequency values as stored on the device
+
+function readParams() {
+  const num = id => { const v = $(id).value.trim(); return v === '' ? null : parseInt(v, 10); };
+  return { rxPin: num('rxPin'), txPin: num('txPin'), frequency: num('frequency') };
+}
+
+function paramsDirty() {
+  const p = readParams();
+  return p.rxPin !== savedParams.rxPin || p.txPin !== savedParams.txPin || p.frequency !== savedParams.frequency;
+}
+
+function paramsError(p) {
+  const pin = v => Number.isInteger(v) && v >= 0 && v <= 39;
+  if (!pin(p.rxPin) || !pin(p.txPin)) return 'Rx and Tx pin must be GPIO numbers 0-39.';
+  if (p.rxPin === p.txPin) return 'Rx and Tx pin must be different.';
+  if (!Number.isInteger(p.frequency) || p.frequency < 1) return 'Frequency must be a whole number of seconds, 1 or more.';
+  return '';
+}
+
+// Same packing as the firmware: reg<<24 | offset<<16 | (conv & 0x3FF)<<4 | (size & 0xF)
+function makeKey(reg, off, conv, size) {
+  return reg * 16777216 + off * 65536 + (conv & 0x3FF) * 16 + (size & 0xF);
+}
+
+function hex2(n) { return '0x' + n.toString(16).toUpperCase().padStart(2, '0'); }
+
+async function getJson(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + ': HTTP ' + r.status);
+  return r.json();
+}
+
+function setStatus(text, cls) {
+  const s = $('status');
+  s.textContent = text;
+  s.className = cls || 'hint';
+}
+
+// ---------------- load ----------------
+async function init() {
+  try {
+    const [m, c] = await Promise.all([getJson('/hp/models.json'), getJson('/hp/catalog.json')]);
+    models = m.models;
+    entries = c.entries.map((e, i) => {
+      const reg = parseInt(e.reg, 16);
+      return Object.assign({}, e, { i, regNum: reg, key: makeKey(reg, e.off, e.conv, e.size) });
+    });
+  } catch (e) {
+    setStatus('Cannot load the heat pump definitions (' + e.message + '). Upload the filesystem image (uploadfs).', 'hp-error');
+    return;
+  }
+
+  let current = { model: '', keys: [] };
+  try { current = await getJson('/api/hp-config'); } catch (e) { /* nothing stored yet */ }
+  
+  $('rxPin').value      = current.rxPin      ?? '';
+  $('txPin').value      = current.txPin      ?? '';
+  $('frequency').value  = current.frequency  ?? '';
+  savedParams = readParams();
+
+  setStatus(models.length + ' heat pump models, ' + entries.length + ' values in the catalog.');
+  $('stepModel').hidden = false;
+  buildModelList('');
+
+  const idx = models.findIndex(m => m.name === current.model);
+  if (idx >= 0) {
+    $('modelSelect').value = String(idx);
+    chooseModel(idx, null, current.keys || []);
+    savedModel = idx;
+    saved = new Set(selected);
+  }
+  updateButtons();
+}
+
+// ---------------- step 1: model list ----------------
+function buildModelList(filter) {
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const sel = $('modelSelect');
+  const keep = sel.value;
+  sel.innerHTML = '';
+  for (const fam of ['G', 'L', 'S', 'R']) {
+    const group = document.createElement('optgroup');
+    group.label = FAMILY_NAMES[fam];
+    for (const m of models) {
+      if (m.family !== fam) continue;
+      const name = m.name.toLowerCase();
+      if (!words.every(w => name.includes(w))) continue;
+      const o = document.createElement('option');
+      o.value = String(m.id);
+      o.textContent = m.name;
+      group.appendChild(o);
+    }
+    if (group.children.length) sel.appendChild(group);
+  }
+  if (keep && sel.querySelector('option[value="' + keep + '"]')) sel.value = keep;
+}
+
+$('modelSearch').addEventListener('input', e => buildModelList(e.target.value));
+
+$('modelSelect').addEventListener('change', e => {
+  const id = parseInt(e.target.value, 10);
+  if (id === modelId) return;
+  if (modelId >= 0 && selected.size && isDirty() &&
+      !confirm('Changing the model replaces the current selection of values. Continue?')) {
+    e.target.value = String(modelId);
+    return;
+  }
+  chooseModel(id, 'auto');
+});
+
+// preset: 'auto' (recommended, else definition defaults), null (use keys), 'rec', 'def', 'all', 'none'
+function chooseModel(id, preset, keys) {
+  modelId = id;
+  const m = models[id];
+  rows = entries.filter(e => e.m.includes(id));
+  selected = new Set();
+  $('staleWarn').hidden = true;
+
+  if (keys) {
+    const want = new Set(keys);
+    for (const e of rows) if (want.has(e.key)) selected.add(e.i);
+    const missing = want.size - selected.size;
+    if (missing > 0) {
+      $('staleWarn').textContent = missing + ' stored value(s) do not exist in the catalog for this model and will be dropped when you save.';
+      $('staleWarn').hidden = false;
+    }
+  } else if (preset) {
+    applyPreset(preset);
+  }
+
+  const kw = m.kw ? (m.kw[0] === m.kw[1] ? m.kw[0] + ' kW' : m.kw[0] + '-' + m.kw[1] + ' kW') : 'capacity not stated';
+  $('modelInfo').textContent = m.name + ' • protocol ' + m.protocol + ' • ' + FAMILY_NAMES[m.family] + ' • ' + kw + ' • ' + rows.length + ' values available';
+  $('stepRegs').hidden = false;
+  $('regSearch').value = '';
+  $('onlySel').checked = false;
+  renderGroups();
+  updateButtons();
+}
+
+// ---------------- presets ----------------
+function applyPreset(p) {
+  selected = new Set();
+  const pick = e => { if (selected.size < MAX_SELECTED) selected.add(e.i); };
+  if (p === 'auto') {
+    const rec = rows.filter(e => (e.rec || []).includes(modelId));
+    (rec.length ? rec : rows.filter(e => (e.def || []).includes(modelId))).forEach(pick);
+  } else if (p === 'rec') {
+    rows.filter(e => (e.rec || []).includes(modelId)).forEach(pick);
+  } else if (p === 'def') {
+    rows.filter(e => (e.def || []).includes(modelId)).forEach(pick);
+  } else if (p === 'all') {
+    rows.forEach(pick);
+  }
+}
+
+function preset(p) {
+  applyPreset(p);
+  syncBoxes();
+  updateButtons();
+}
+$('btnRec').onclick = () => preset('rec');
+$('btnDef').onclick = () => preset('def');
+$('btnAll').onclick = () => preset('all');
+$('btnNone').onclick = () => preset('none');
+
+// ---------------- step 2: groups and rows ----------------
+function renderGroups() {
+  const host = $('groups');
+  host.innerHTML = '';
+  boxes = new Map();
+  const byReg = new Map();
+  for (const e of rows) {
+    if (!byReg.has(e.regNum)) byReg.set(e.regNum, []);
+    byReg.get(e.regNum).push(e);
+  }
+  for (const [reg, list] of [...byReg].sort((a, b) => a[0] - b[0])) {
+    const det = document.createElement('details');
+    det.className = 'hp-group';
+    det.dataset.reg = String(reg);
+    if (list.some(e => selected.has(e.i))) det.open = true;
+
+    const sum = document.createElement('summary');
+    const gbox = document.createElement('input');
+    gbox.type = 'checkbox';
+    gbox.title = 'Select / clear the whole registry';
+    gbox.addEventListener('click', ev => ev.stopPropagation());
+    gbox.addEventListener('change', () => {
+      if (gbox.checked) {
+        for (const e of list) { if (selected.size < MAX_SELECTED) selected.add(e.i); }
+      } else {
+        for (const e of list) selected.delete(e.i);
+      }
+      syncBoxes();
+      updateButtons();
+    });
+    const title = document.createElement('span');
+    title.textContent = 'Registry ' + hex2(reg);
+    const cnt = document.createElement('span');
+    cnt.className = 'cnt';
+    sum.append(gbox, title, cnt);
+    det.appendChild(sum);
+    det._gbox = gbox; det._cnt = cnt; det._list = list;
+
+    for (const e of list) {
+      const row = document.createElement('label');
+      row.className = 'row';
+      row._entry = e;
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.addEventListener('change', () => {
+        if (cb.checked) {
+          if (selected.size >= MAX_SELECTED) { cb.checked = false; return; }
+          selected.add(e.i);
+        } else {
+          selected.delete(e.i);
+        }
+        syncBoxes();
+        updateButtons();
+      });
+      const lbl = document.createElement('span');
+      lbl.className = 'lbl';
+      lbl.textContent = e.label;
+      row.append(cb, lbl);
+
+      if (e.conv >= 300 && e.conv <= 307) {
+        const b = document.createElement('span');
+        b.className = 'badge bit';
+        b.textContent = 'bit ' + (e.conv % 10);
+        row.appendChild(b);
+      }
+      if ((e.rec || []).includes(modelId)) {
+        const b = document.createElement('span');
+        b.className = 'badge rec';
+        b.textContent = 'recommended';
+        row.appendChild(b);
+      }
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = 'byte ' + e.off + ' • conv ' + e.conv + (e.type === 1 ? ' • temperature' : e.type === 2 ? ' • pressure' : '');
+      row.appendChild(meta);
+      det.appendChild(row);
+      boxes.set(e.i, cb);
+    }
+    host.appendChild(det);
+  }
+  syncBoxes();
+}
+
+// refresh checkboxes, group headers and row filtering from `selected` and the filters
+function syncBoxes() {
+  const q = $('regSearch').value.trim().toLowerCase();
+  const only = $('onlySel').checked;
+  const filtering = q !== '' || only;
+  for (const det of $('groups').children) {
+    let shown = 0, on = 0;
+    for (const row of det.querySelectorAll('label.row')) {
+      const e = row._entry;
+      const isSel = selected.has(e.i);
+      boxes.get(e.i).checked = isSel;
+      const match = (!q || e.label.toLowerCase().includes(q) || String(e.conv) === q) && (!only || isSel);
+      row.hidden = !match;
+      if (match) shown++;
+    }
+    for (const e of det._list) if (selected.has(e.i)) on++;
+    det._cnt.textContent = on + ' / ' + det._list.length + ' selected';
+    det._gbox.checked = on === det._list.length && on > 0;
+    det._gbox.indeterminate = on > 0 && on < det._list.length;
+    det.hidden = shown === 0;
+    if (filtering && shown > 0) det.open = true;
+  }
+}
+$('regSearch').addEventListener('input', syncBoxes);
+$('onlySel').addEventListener('change', syncBoxes);
+
+// ---------------- summary, dirty state, save ----------------
+function isDirty() {
+  if (paramsDirty()) return true;    
+  if (modelId !== savedModel) return true;
+  if (selected.size !== saved.size) return true;
+  for (const i of selected) if (!saved.has(i)) return true;
+  return false;
+}
+
+function updateButtons() {
+  const regs = new Set();
+  for (const i of selected) regs.add(entries[i].regNum);
+  const box = $('summary');
+  box.textContent = selected.size + ' of ' + rows.length + ' values selected, in ' + regs.size +
+    ' registr' + (regs.size === 1 ? 'y' : 'ies') + ' (one request to the heat pump per registry and polling cycle). Limit: ' + MAX_SELECTED + ' values.';
+  box.classList.toggle('warn', selected.size >= MAX_SELECTED);
+  $('saveBtn').disabled = modelId < 0 || !isDirty();
+  $('saveMsg').textContent = '';
+}
+
+['rxPin', 'txPin', 'frequency'].forEach(id => $(id).addEventListener('input', updateButtons));
+
+$('saveBtn').onclick = async () => {
+  const p = readParams();
+  const msg = $('saveMsg');
+  const err = paramsError(p);
+  if (err) { msg.className = 'hp-error'; msg.textContent = err; return; }
+
+  const items = [...selected].map(i => entries[i])
+    .sort((a, b) => a.regNum - b.regNum || a.off - b.off || a.conv - b.conv)
+    .map(e => ({ key: e.key, reg: e.regNum, off: e.off, conv: e.conv, size: e.size, type: e.type, label: e.label }));
+
+  $('saveBtn').disabled = true;
+  try {
+    const r = await fetch('/save-hp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: models[modelId].name,
+        rxPin: p.rxPin,
+        txPin: p.txPin,
+        frequency: p.frequency,
+        items
+      })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || 'HTTP ' + r.status);
+    saved = new Set(selected);
+    savedModel = modelId;
+    savedParams = p;                               // new
+    msg.className = 'hp-ok';
+    msg.textContent = 'Saved ' + items.length + ' values. Opening main page in 3 seconds...';
+    setTimeout(() => { window.location.href = '/'; }, 3000);
+  } catch (e) {
+    msg.className = 'hp-error';
+    msg.textContent = 'Save failed: ' + e.message;
+    $('saveBtn').disabled = false;
+  }
+};
+
+window.addEventListener('beforeunload', e => {
+  if (modelId >= 0 && isDirty()) { e.preventDefault(); e.returnValue = ''; }
+});
+
+init();
+</script>
+</body>
+</html>

@@ -76,8 +76,9 @@ void setup() {
   M5.Display.setTextSize(2);
   M5.Display.println("M5 booting ....");
 
-  loadConfig();
   //listFullNVS();
+  loadConfig();
+  
   M5.Display.println("Config loaded.");
   M5.Display.println("Connecting WiFi...");
   bool connected = connectWiFi();
@@ -129,6 +130,21 @@ void loop() {
   if (M5.BtnA.wasPressed() || M5.BtnB.wasPressed() || M5.BtnC.wasPressed()) {
     xLastScreenActivated = xMicrosAtLoop;
     M5.Display.wakeup();
+  }
+  if (M5.BtnA.pressedFor(2000) && M5.BtnC.pressedFor(2000)){
+    // clening WiFi Config and rebooting device
+    Preferences prefs;
+    prefs.begin(String(CONFIG_NVS_NAMESPACE).substring(0,12).c_str(), false); // read-write
+    prefs.remove("wifi_ssid"); // true if the key was removed
+    prefs.remove("wifi_password"); // true if the key was removed
+    prefs.remove("wifi_dhcp"); // true if the key was removed
+    prefs.remove("wifi_ip"); // true if the key was removed
+    prefs.remove("wifi_gw"); // true if the key was removed
+    prefs.remove("wifi_sn"); // true if the key was removed
+    prefs.remove("wifi_dns1"); // true if the key was removed
+    prefs.remove("wifi_dns2"); // true if the key was removed
+    prefs.end();
+    esp_restart();
   }
   server.handleClient();
   MQTTclient.loop();

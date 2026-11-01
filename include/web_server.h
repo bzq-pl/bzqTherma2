@@ -13,13 +13,16 @@ void handleRoot();
 void handleConfigDevicePage();
 void handleConfigWiFiPage();
 void handleConfigMQTTPage();
+void handleConfigHP();
 void handleConfigErase();
 void handleSaveDevice();
+void handleHPDevice();
 void handleSaveWiFi();
 void handleSaveMQTT();
 void handleApiDeviceConfig();
 void handleApiWifiConfig();
 void handleApiMQTTConfig();
+void handleApiHPConfig();
 void handleTestMQTT();
 void handleReset();
 void handleNotFound();
@@ -27,18 +30,22 @@ void handleNotFound();
 void registerCommonRoutes() {
   server.on("/", handleRoot);
   server.on("/config-device", handleConfigDevicePage);
+  server.on("/config-hp", handleConfigHP); // should send /hp-config.html
   server.on("/config-wifi", handleConfigWiFiPage);
   server.on("/config-mqtt", handleConfigMQTTPage);
   server.on("/config-erase", handleConfigErase);
   server.on("/save-device", HTTP_POST, handleSaveDevice);
+  server.on("/save-hp", HTTP_POST, handleHPDevice);
   server.on("/save-wifi", HTTP_POST, handleSaveWiFi);
   server.on("/save-mqtt", HTTP_POST, handleSaveMQTT);
   server.on("/api/device-config", handleApiDeviceConfig);
   server.on("/api/wifi-config", handleApiWifiConfig);
   server.on("/api/mqtt-config", handleApiMQTTConfig);
+  server.on("/api/hp-config", handleApiHPConfig);
   server.on("/test-mqtt", HTTP_POST, handleTestMQTT);
   server.on("/reset", handleReset);
   server.serveStatic("/style.css", LittleFS, "/style.css");
+  server.serveStatic("/hp", LittleFS, "/hp");
   server.onNotFound(handleNotFound);
 }
 
@@ -60,6 +67,10 @@ void handleConfigWiFiPage() {
 void handleConfigMQTTPage() {
   // server.send(200, "text/html", configMQTTPage());
   sendFile("/mqtt-config.html");
+}
+
+void handleConfigHP() {
+  sendFile("/hp-config.html");
 }
 
 void handleConfigErase(){
@@ -137,6 +148,24 @@ void handleApiMQTTConfig() {
   server.send(200, "application/json", json);
 }
 
+void handleApiHPConfig() {
+  String json = "{";
+  json += "\"rxPin\":" + String(cfg.hp_rxPin) + ",";
+  json += "\"txPin\":" + String(cfg.hp_txPin) + ",";
+  json += "\"frequency\":" + String(cfg.hp_frequency) + ",";
+  json += "\"model\":\"" + jsonEscape(cfg.hp_model) + "\",";
+  json += "\"keys\":[";
+  if (!cfg.hp_keys.empty())
+    for (size_t i = 0; i < cfg.hp_keys.size(); i++) {
+    json += cfg.hp_keys[i];
+    if (i < cfg.hp_keys.size() - 1) 
+      json += ",";
+  }
+  json += "]";
+  json += "}";
+  server.send(200, "application/json", json);
+}
+
 void handleSaveDevice() {
   cfg.device_name = server.arg("device_name");
   cfg.device_id = server.arg("device_id").toInt();  // device_id is hidden filed on html page where is storred decimal value of device_id_hex
@@ -144,6 +173,88 @@ void handleSaveDevice() {
   saveConfig();
   sendFile("/device-saved.html");
   return;
+}
+
+void handleHPDevice() {
+    if (!server.hasArg("plain")) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"Missing JSON body\"}");
+    return;
+  }
+
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, server.arg("plain"));
+  if (err) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+    return;
+  }
+  Serial.printf("[handleHPDevice] json: %s\n", server.arg("plain").c_str());
+
+  cfg.hp_model = doc["model"].as<String>();
+  Serial.printf("[handleHPDevice] cfg.hp_model: %s\n", cfg.hp_model.c_str());
+  cfg.hp_rxPin = doc["rxPin"];
+  cfg.hp_txPin = doc["txPin"];
+  cfg.hp_frequency= doc["frequency"];
+
+  JsonVariant keys = doc["items"];
+  cfg.hp_keys.clear();
+  for (JsonVariantConst it : doc["items"].as<JsonArrayConst>())
+    if (it["key"].is<uint32_t>())
+      cfg.hp_keys.push_back(it["key"].as<uint32_t>());
+  
+  /*
+  JsonArray keys = doc["items"];
+  Serial.printf("[handleHPDevice] keys.size(): %d\n", keys.size());
+  delete[] cfg.hp_keys;
+  cfg.hp_keys = nullptr;
+  cfg.hp_keys = new uint32_t[keys.size()];
+  size_t index = 0;
+  for (uint32_t val : keys) cfg.hp_keys[index++] = val;
+  */
+  
+  /*
+  delete[] cfg.hp_registers;
+  cfg.hp_registers = nullptr;
+  cfg.hp_registers = new strRegister[keys.size()];
+  for (size_t i = 0; i < keys.size(); i++) {
+    Serial.printf("%d: %d %d %d %d %s\n", i, keys[i]["reg"].as<int>(), keys[i]["off"].as<int>(), keys[i]["conv"].as<int>(), keys[i]["size"].as<int>(), keys[i]["label"].as<String>().c_str());
+
+    //hp_registers[i] = keys[i];
+    cfg.hp_registers[i].registerID = keys[i]["reg"].as<int>();
+    cfg.hp_registers[i].offest = keys[i]["off"].as<int>();
+    cfg.hp_registers[i].convid = keys[i]["conv"].as<int>();
+    cfg.hp_registers[i].size = keys[i]["size"].as<int>();
+    
+
+    //Serial.println("tu_sadfgh\n");
+    //if (hp_registers[i].label) free(hp_registers[i].label);
+    //Serial.println("tu_werty\n");
+    cfg.hp_registers[i].label = strdup(keys[i]["label"]);
+    Serial.printf("%d: %d %d %d %d %d %s\n", i, cfg.hp_registers[i].registerID, 
+                                                cfg.hp_registers[i].offest,
+                                                cfg.hp_registers[i].convid,
+                                                cfg.hp_registers[i].size, 
+                                                cfg.hp_registers[i].label);
+
+  }
+  */
+  hp_registers.clear();  
+  hp_registers.reserve(keys.size());
+  for (size_t i = 0; i < keys.size(); i++) {
+    Serial.printf("%d: ", i);
+    strRegister r{};
+    r.registerID = keys[i]["reg"].as<uint8_t>();
+    r.offset = keys[i]["off"].as<uint8_t>();
+    r.convid = keys[i]["conv"].as<unsigned short>();
+    r.size = keys[i]["size"].as<uint8_t>();
+    r.label = keys[i]["label"] | "";
+    Serial.printf("%d %d %d %d %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
+    hp_registers.push_back(r);
+  }
+
+  saveConfig();
+  sendFile("/hp-saved.html");
+  return; 
+  
 }
 
 void handleSaveWiFi() {

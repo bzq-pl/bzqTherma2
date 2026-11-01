@@ -19,7 +19,7 @@ h3{color:#333;}
 
 /* ---- Forms ---- */
 label{display:block;margin-top:12px;font-weight:bold;color:#444;}
-input[type=text],input[type=password]{width:100%;padding:8px;box-sizing:border-box;margin-top:4px;border:1px solid #ccc;border-radius:4px;}
+input[type=text],input[type=password]{width:75%;padding:8px;box-sizing:border-box;margin-top:4px;border:1px solid #ccc;border-radius:4px;}
 .radio-group{margin-top:8px;}
 .static-fields{display:none;margin-top:8px;border-top:1px solid #eee;padding-top:8px;}
 
@@ -34,3 +34,32 @@ input[type=text],input[type=password]{width:100%;padding:8px;box-sizing:border-b
 .info-table td{border:none;padding:3px 8px;}
 .info-table td:first-child{text-align:right;color:#444;white-space:nowrap;}
 .info-table td:last-child{text-align:left;color:#000;font-weight:bold;}
+
+/* ---- Heat pump setup (hp-config.html) ---- */
+.card.wide{max-width:960px;}
+.hp-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0;}
+.hp-toolbar input[type=text]{flex:1;min-width:180px;margin-top:0;}
+.hp-toolbar .chk{margin:0;font-weight:normal;display:flex;align-items:center;gap:4px;font-size:14px;}
+.btn-sm{padding:7px 12px;border:none;border-radius:4px;font-size:13px;cursor:pointer;background:#e9ecef;color:#333;}
+.btn-sm:hover{background:#dde1e5;}
+select.hp-list{width:100%;margin-top:6px;padding:4px;border:1px solid #ccc;border-radius:4px;font-size:14px;box-sizing:border-box;}
+.hp-info{font-size:14px;color:#000;margin:8px 0;min-height:20px;}
+.hp-summary{position:sticky;top:0;z-index:2;background:#eef4ff;border:1px solid #cfe0fb;border-radius:4px;padding:8px 10px;font-size:14px;margin:8px 0;}
+.hp-summary.warn{background:#fff3cd;border-color:#ffe08a;}
+.hp-warn{color:#8a5a00;font-size:13px;margin:6px 0;}
+.hp-error{color:#b00020;font-size:14px;margin:8px 0;}
+.hp-ok{color:#1c6b2e;font-size:14px;margin:8px 0;}
+details.hp-group{border:1px solid #e3e3e3;border-radius:6px;margin:8px 0;background:#fff;}
+details.hp-group>summary{cursor:pointer;padding:8px 10px;background:#f7f7f7;display:flex;gap:10px;align-items:center;color:#333;font-weight:bold;}
+details.hp-group>summary .cnt{margin-left:auto;font-weight:normal;font-size:13px;color:#666;}
+.reglist label.row{display:flex;align-items:center;gap:8px;margin:0;padding:6px 10px;border-top:1px solid #f0f0f0;font-weight:normal;color:#222;font-size:14px;cursor:pointer;}
+.reglist label.row:hover{background:#f6f9ff;}
+.reglist label.row .lbl{flex:1;word-break:break-word;}
+.reglist label.row .meta{color:#888;font-size:12px;white-space:nowrap;}
+.badge{font-size:11px;padding:1px 6px;border-radius:10px;background:#e9ecef;color:#555;white-space:nowrap;}
+.badge.rec{background:#d7f0dc;color:#1c6b2e;}
+.badge.bit{background:#fff1cc;color:#7a5a00;}
+@media (max-width:600px){
+  .reglist label.row{flex-wrap:wrap;}
+  .reglist label.row .meta{width:100%;padding-left:26px;}
+}
