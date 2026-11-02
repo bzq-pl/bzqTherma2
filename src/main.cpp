@@ -38,6 +38,12 @@ pio run -t uploadfs
   #endif
 #endif
 
+enum LogLevel {
+    LOG_DEBUG,
+    LOG_INFO,
+    LOG_WARN,
+    LOG_ERROR
+};
 
 #include <LittleFS.h>
 
@@ -55,6 +61,7 @@ void registerCommonRoutes();
 void ntp_sync();
 String readLocalTime();
 void sendFile(const char* path, const char* type = "text/html");
+void bzqPrintf(LogLevel level, const char *format, ...);
 
 #include "bzq_OTA.h"
 #include "config.h"
@@ -133,6 +140,8 @@ void loop() {
   }
   if (M5.BtnA.pressedFor(2000) && M5.BtnC.pressedFor(2000)){
     // clening WiFi Config and rebooting device
+    M5.Display.printf("reseting WiFi configuration. Device will reboot in 5 seconds and switch to AP mode!\n");
+    delay(5000);
     Preferences prefs;
     prefs.begin(String(CONFIG_NVS_NAMESPACE).substring(0,12).c_str(), false); // read-write
     prefs.remove("wifi_ssid"); // true if the key was removed
@@ -267,4 +276,57 @@ void sendFile(const char* path, const char* type) {
   server.streamFile(f, type);
   Serial.printf("[sendFile] %s\n", path);
   f.close();
+}
+
+void bzqPrintf(LogLevel level, const char *format, ...) {
+    // bzqPrintf(LOG_DEBUG, "Inicjalizacja czujnika, odczyt: %d\n", 123);
+    // bzqPrintf(LOG_INFO, "Połączono z Wi-Fi. IP: %s\n", "11.22.33.44");
+    // bzqPrintf(LOG_ERROR, "Krytyczny błąd: utracono połączenie z czujnikiem %s!\n", "I2C_1");
+
+    // Odrzucamy komunikaty poniżej globalnego progu (np. ignoruj DEBUG, jeśli próg to INFO)
+    //if (level < globalLogLevel) return;
+
+    va_list args;
+    
+    va_start(args, format);
+    int len = vsnprintf(NULL, 0, format, args);
+    va_end(args);
+
+    if (len < 0) return; 
+
+    char *buffer = (char *)malloc(len + 1);
+    if (buffer == NULL) return; 
+
+    va_start(args, format);
+    vsnprintf(buffer, len + 1, format, args);
+    va_end(args);
+
+    // A. Wszystko wysyłamy na Serial (idealne do deweloperki)
+    Serial.print(buffer);
+
+    // B. Na Telnet wysyłamy tylko INFO i wyższe (aby nie zapychać Wi-Fi masą debugu)
+    if (level >= LOG_INFO) {
+        for (int i = 0; buffer[i] != '\0'; i++) {
+            if (buffer[i] == '\n') {
+                TelnetStream.print("\r\n");
+            } else if (buffer[i] != '\r') {
+                TelnetStream.print(buffer[i]);
+            }
+        }
+    }
+
+    // C. Na ekran M5 wysyłamy tylko błędy i ostrzeżenia (żeby ekran był czytelny)
+    if (level == LOG_ERROR) {
+        M5.Display.setTextColor(RED); // Wykryto błąd – zmiana koloru na czerwony
+        M5.Display.print("[ERROR] ");
+        M5.Display.print(buffer);
+        M5.Display.setTextColor(WHITE); // Powrót do domyślnego koloru
+    } else if (level == LOG_WARN) {
+        M5.Display.setTextColor(YELLOW);
+        M5.Display.print("[WARN] ");
+        M5.Display.print(buffer);
+        M5.Display.setTextColor(WHITE);
+    }
+
+    free(buffer);
 }
