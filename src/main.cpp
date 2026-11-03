@@ -265,6 +265,6 @@ void sendFile(const char* path, const char* type) {
     return;
   }
   server.streamFile(f, type);
-  Serial.printf("[sendFile] %s\n", path);
+  Serial.printf("[sendFile]: %s\n", path);
   f.close();
 }

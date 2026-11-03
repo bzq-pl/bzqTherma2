@@ -15,7 +15,6 @@ std::vector<strRegister> hp_registers;
 struct ESP32Config {
   // Generic host and device configuration
   String device_name;
-  uint16_t device_id;
   String ntp_tz;
   String ntp_server1;
   String ntp_server2;
@@ -46,6 +45,7 @@ struct ESP32Config {
   int mqtt_number_attempts;
 
   // Heat Pump
+  String hp_device_id; // identifier of heat-pump
   uint32_t hp_frequency; // ms between two queries of all registries
   int8_t hp_rxPin;       // Pin connected to the TX pin of X10A
   int8_t hp_txPin;       // Pin connected to the RX pin of X10A
@@ -108,14 +108,17 @@ void listFullNVS(){
 
 void loadConfig() {
   Preferences prefs;
-  char devIDhex[7];
+  char devMAC[13];
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  snprintf(devMAC, 13, "%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
  
   prefs.begin(String(CONFIG_NVS_NAMESPACE).substring(0,12).c_str(), true); // read-only
   
   cfg.device_name     = prefs.getString("device_name", DEVICE_NAME);
-  cfg.device_id       = prefs.getUInt("device_id", 0xFF);
-  sprintf(devIDhex, "0x%04x", cfg.device_id);
-  Serial.printf("device_id = %d/tdevIDhex = %s\n", cfg.device_id, devIDhex);
+  //cfg.device_id       = prefs.getUInt("device_id", 0xFF);
+  //sprintf(devIDhex, "0x%04x", cfg.device_id);
+  //Serial.printf("device_id = %d/tdevIDhex = %s\n", cfg.device_id, devIDhex);
   cfg.ntp_server1     = prefs.getString("ntp_server1", "pool.ntp.org");
   cfg.ntp_server2     = prefs.getString("ntp_server2", "tempus1.gum.gov.pl");
   cfg.ntp_tz          = prefs.getString("ntp_tz", "CET-1CEST,M3.5.0,M10.5.0/3");
@@ -136,13 +139,14 @@ void loadConfig() {
   cfg.mqtt_password   = prefs.getString("mqtt_password", "");
   cfg.mqtt_buf_size   = prefs.getUInt("mqtt_buf_size", 32768);
   cfg.mqtt_number_attempts = prefs.getInt("mqtt_attempts",3);
-  cfg.mqtt_topic_lastwill = prefs.getString("mqtt_lastwill", String(MQTTtopicPrefix) + "/" + devIDhex + "/lastwill");
-  cfg.mqtt_topic_publ_reading = prefs.getString("mqtt_pub_read", String(MQTTtopicPrefix) + "/" + devIDhex + "/readings");
-  cfg.mqtt_topic_publ_log = prefs.getString("mqtt_pub_log", String(MQTTtopicPrefix) + "/" + devIDhex + "/log");
-  cfg.mqtt_topic_publ_conf = prefs.getString("mqtt_pub_conf", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/show");
-  cfg.mqtt_topic_subs_power = prefs.getString("mqtt_sub_power", String(MQTTtopicPrefix) + "/" + devIDhex + "/power");
-  cfg.mqtt_topic_subs_config = prefs.getString("mqtt_sub_config", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/load");
+  cfg.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devMAC + "/lastwill";
+  cfg.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devMAC + "/readings";
+  cfg.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devMAC + "/log";
+  cfg.mqtt_topic_publ_conf = String(MQTTtopicPrefix) + "/" + devMAC + "/config/show";
+  cfg.mqtt_topic_subs_power = String(MQTTtopicPrefix) + "/" + devMAC + "/power";
+  cfg.mqtt_topic_subs_config = String(MQTTtopicPrefix) + "/" + devMAC + "/config/load";
 
+  cfg.hp_device_id = prefs.getString("hp_device_id", "New heat pump");
   cfg.hp_frequency = prefs.getInt("hp_frequency", 60);
   cfg.hp_model = prefs.getString("hp_model", "");
   cfg.hp_rxPin = prefs.getInt("hp_rxPin");
@@ -271,13 +275,15 @@ void loadConfig() {
 void saveConfig() {
   Preferences prefs;
 
-  char devIDhex[7];
-  sprintf(devIDhex, "0x%04x", cfg.device_id);
+  char devMAC[13];
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  snprintf(devMAC, 13, "%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
   prefs.begin(String(CONFIG_NVS_NAMESPACE).substring(0,12).c_str(), false); // read-write
 
   prefs.putString("device_name", cfg.device_name);
-  prefs.putUInt("device_id", cfg.device_id);
+  //prefs.putUInt("device_id", cfg.device_id);
   prefs.putString("ntp_server1", cfg.ntp_server1);
   prefs.putString("ntp_server2", cfg.ntp_server2);
   prefs.putString("ntp_tz", cfg.ntp_tz);
@@ -292,26 +298,26 @@ void saveConfig() {
   prefs.putString("wifi_dns1", cfg.wifi_dns1);
   prefs.putString("wifi_dns2", cfg.wifi_dns2);
 
+  // need to update below cfg values because they are derived from other config variables.
+  cfg.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devMAC + "/lastwill";
+  cfg.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devMAC + "/readings";
+  cfg.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devMAC + "/log";
+  cfg.mqtt_topic_publ_conf = String(MQTTtopicPrefix) + "/" + devMAC + "/config/show";
+  cfg.mqtt_topic_subs_power = String(MQTTtopicPrefix) + "/" + devMAC + "/power";
+  cfg.mqtt_topic_subs_config = String(MQTTtopicPrefix) + "/" + devMAC + "/config/load";
   prefs.putString("mqtt_server", cfg.mqtt_server);
   prefs.putInt("mqtt_port", cfg.mqtt_port);
   prefs.putString("mqtt_user", cfg.mqtt_user);
   prefs.putString("mqtt_password", cfg.mqtt_password);
   prefs.putInt("mqtt_attempts",cfg.mqtt_number_attempts);
-  prefs.putString("mqtt_lastwill", String(MQTTtopicPrefix) + "/" + devIDhex + "/lastwill");
-  prefs.putString("mqtt_pub_read", String(MQTTtopicPrefix) + "/" + devIDhex + "/readings");
-  prefs.putString("mqtt_pub_log", String(MQTTtopicPrefix) + "/" + devIDhex + "/log");
-  prefs.putString("mqtt_pub_conf", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/show");
-  prefs.putString("mqtt_sub_power", String(MQTTtopicPrefix) + "/" + devIDhex + "/power");
-  prefs.putString("mqtt_sub_config", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/load");
-
-  // need to update below cfg values because they are derived from other config variables.
-  cfg.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devIDhex + "/lastwill";
-  cfg.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devIDhex + "/readings";
-  cfg.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devIDhex + "/log";
-  cfg.mqtt_topic_publ_conf = String(MQTTtopicPrefix) + "/" + devIDhex + "/config/show";
-  cfg.mqtt_topic_subs_power = String(MQTTtopicPrefix) + "/" + devIDhex + "/power";
-  cfg.mqtt_topic_subs_config = String(MQTTtopicPrefix) + "/" + devIDhex + "/config/load";
+  // prefs.putString("mqtt_lastwill", cfg.mqtt_topic_lastwill);
+  // prefs.putString("mqtt_pub_read", cfg.mqtt_topic_publ_reading);
+  // prefs.putString("mqtt_pub_log", cfg.mqtt_topic_publ_log);
+  // prefs.putString("mqtt_pub_conf", cfg.mqtt_topic_publ_conf);
+  // prefs.putString("mqtt_sub_power", cfg.mqtt_topic_subs_power);
+  // prefs.putString("mqtt_sub_config", cfg.mqtt_topic_subs_config);
   
+  prefs.putString("hp_device_id", cfg.hp_device_id);
   prefs.putInt("hp_frequency", cfg.hp_frequency);
   prefs.putInt("hp_rxPin", cfg.hp_rxPin);
   prefs.putInt("hp_txPin", cfg.hp_txPin);
@@ -321,7 +327,7 @@ void saveConfig() {
     size_t keys_size = cfg.hp_keys.size() * sizeof(uint32_t);
     size_t saved_size = prefs.putBytes("hp_keys", cfg.hp_keys.data(), keys_size);
     if (saved_size != keys_size)
-      Serial.printf("[saveConfig] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
+      Serial.printf("[saveConfig]: Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
   }
   //prefs.putBytes("hp_keys", cfg.hp_keys, sizeof(cfg.hp_keys)); 
   
