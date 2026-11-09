@@ -7,17 +7,20 @@ void mqttCallback(char *topic, byte *payload, unsigned int length);
 
 bool mqttConnect(){
   String x_clientId = cfg.device_name + ":" + cfg.hp_device_id.substring(7);
-  String x_clientId = cfg.device_name + ":" + cfg.hp_device_id.substring(7);
   JsonDocument x_LWT_payload;
   struct tm timeinfo;
+
+  // char devMAC[13];
+  // uint8_t mac[6];
+  // WiFi.macAddress(mac);
+  // snprintf(devMAC, 13, "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   
   MQTTclient.setBufferSize(cfg.mqtt_buf_size);
   MQTTclient.setCallback(mqttCallback);
   MQTTclient.setKeepAlive(60);
   MQTTclient.setServer(cfg.mqtt_server.c_str(), cfg.mqtt_port);
 
-  Serial.print("[mqttConnect]: Connecting to MQTT server.....\n");
-  Serial.print("[mqttConnect]: Connecting to MQTT server.....\n");
+  Serial.print("[mqttConnect]: Connecting to MQTT server...\n");
 
   int i = 0;
   int xPingResult;
@@ -25,9 +28,7 @@ bool mqttConnect(){
   while (!MQTTclient.connected())
   {
     Serial.print("[mqttConnect]: Attempting MQTT connection...\n");
-    Serial.print("[mqttConnect]: Attempting MQTT connection...\n");
     xPingResult = Ping.ping(cfg.mqtt_server.c_str());
-    Serial.printf("[mqttConnect]: ping:%s result:%d\n",  cfg.mqtt_server.c_str(), xPingResult);
     Serial.printf("[mqttConnect]: ping:%s result:%d\n",  cfg.mqtt_server.c_str(), xPingResult);
     if (xPingResult == 0)
       return 0;
@@ -60,10 +61,6 @@ bool mqttConnect(){
       Serial.printf("[mqttConnect]: Subscribe for topic: %s\n", cfg.mqtt_topic_subs_config.c_str());
       TelnetStream.printf("[mqttConnect]: Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_power.c_str());
       TelnetStream.printf("[mqttConnect]: Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_config.c_str());
-      Serial.printf("[mqttConnect]: Subscribe for topic: %s\n", cfg.mqtt_topic_subs_power.c_str());
-      Serial.printf("[mqttConnect]: Subscribe for topic: %s\n", cfg.mqtt_topic_subs_config.c_str());
-      TelnetStream.printf("[mqttConnect]: Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_power.c_str());
-      TelnetStream.printf("[mqttConnect]: Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_config.c_str());
 
       MQTTclient.subscribe(cfg.mqtt_topic_subs_power.c_str());
       MQTTclient.subscribe(cfg.mqtt_topic_subs_config.c_str());
@@ -72,12 +69,8 @@ bool mqttConnect(){
     else{
       Serial.printf("[mqttConnect]: failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
       TelnetStream.printf("[mqttConnect]: failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
-      Serial.printf("[mqttConnect]: failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
-      TelnetStream.printf("[mqttConnect]: failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
       delay(1000);
       if (i++ >= cfg.mqtt_number_attempts) {
-        Serial.printf("[mqttConnect]: Tried 10 times, leaving now not connected to MQTT.\n");
-        TelnetStream.printf("[mqttConnect]: Tried 10 times, leaving now not connected to MQTT.\n");
         Serial.printf("[mqttConnect]: Tried 10 times, leaving now not connected to MQTT.\n");
         TelnetStream.printf("[mqttConnect]: Tried 10 times, leaving now not connected to MQTT.\n");
         return 0;
@@ -151,8 +144,6 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
 
   Serial.printf("[mqttCallback]: Message arrived on topic: %s\n", topic);
   TelnetStream.printf("[mqttCallback]: Message arrived on topic: %s\n\r", topic);
-  Serial.printf("[mqttCallback]: Message arrived on topic: %s\n", topic);
-  TelnetStream.printf("[mqttCallback]: Message arrived on topic: %s\n\r", topic);
 
   for (int i = 0; i < length; i++)
     messageTemp += (char)payload[i];
@@ -164,20 +155,13 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
   if (error){
     Serial.printf("[mqttCallback]: Deserialization failed. Error: %s\n", error.c_str());
     TelnetStream.printf("[mqttCallback]: Deserialization failed. Error: %s\n\r", error.c_str());
-    Serial.printf("[mqttCallback]: Deserialization failed. Error: %s\n", error.c_str());
-    TelnetStream.printf("[mqttCallback]: Deserialization failed. Error: %s\n\r", error.c_str());
     return;
   }
-  Serial.printf("[mqttCallback]: Deserialization done :-) !\n");
-  TelnetStream.printf("[mqttCallback]: Deserialization done :-) !\n\r");
   Serial.printf("[mqttCallback]: Deserialization done :-) !\n");
   TelnetStream.printf("[mqttCallback]: Deserialization done :-) !\n\r");
 
   if (strcmp(topic, cfg.mqtt_topic_subs_power.c_str()) == 0){
     // Reboot
-    if (payload_json["command"] == "Reboot" /*&& payload_json["device_id"] == cfg.device_id*/){
-      Serial.printf("[mqttCallback]: Rebooting in 5 seconds !\n");
-      TelnetStream.printf("[mqttCallback]: Rebooting in 5 seconds :-) !\n\r");
     if (payload_json["command"] == "Reboot" /*&& payload_json["device_id"] == cfg.device_id*/){
       Serial.printf("[mqttCallback]: Rebooting in 5 seconds !\n");
       TelnetStream.printf("[mqttCallback]: Rebooting in 5 seconds :-) !\n\r");
