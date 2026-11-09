@@ -10,24 +10,14 @@ bool mqttConnect(){
   String x_clientId = cfg.device_name + ":" + cfg.hp_device_id.substring(7);
   JsonDocument x_LWT_payload;
   struct tm timeinfo;
-
-  char devMAC[13];
-  uint8_t mac[6];
-  WiFi.macAddress(mac);
-  snprintf(devMAC, 13, "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-
-  // char devMAC[13];
-  // uint8_t mac[6];
-  // WiFi.macAddress(mac);
-  // snprintf(devMAC, 13, "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   
   MQTTclient.setBufferSize(cfg.mqtt_buf_size);
   MQTTclient.setCallback(mqttCallback);
   MQTTclient.setKeepAlive(60);
   MQTTclient.setServer(cfg.mqtt_server.c_str(), cfg.mqtt_port);
 
-  Serial.print("[mqttConnect]: Connecting to MQTT server...\n");
-  Serial.print("[mqttConnect]: Connecting to MQTT server...\n");
+  Serial.print("[mqttConnect]: Connecting to MQTT server.....\n");
+  Serial.print("[mqttConnect]: Connecting to MQTT server.....\n");
 
   int i = 0;
   int xPingResult;
