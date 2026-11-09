@@ -102,7 +102,7 @@ void handleApiDeviceConfig() {
   String json = "{";
   json += "\"mac\":\"" + WiFi.macAddress() + "\",";
   json += "\"device_name\":\"" + jsonEscape(cfg.device_name) + "\",";
-  json += "\"device_id\":" + String(cfg.device_id) + ",";
+  //json += "\"device_id\":" + String(cfg.device_id) + ",";
   json += "\"software_version\":\"" + jsonEscape(VERSION) + "\",";
   json += "\"bat_level\":" + String(M5.Power.getBatteryLevel()) + ",";
   json += "\"bat_state\":\"" + jsonEscape(state) + "\",";
@@ -113,7 +113,7 @@ void handleApiDeviceConfig() {
   json += "\"sdcard_freespace\":\"" + xSDcardFreeSpace + "\",";
   json += "\"screen_timeout\":" + String(cfg.device_screen_timeout);
   json += "}";
-  Serial.printf("[handleApiDeviceConfig] json: %s\n", json.c_str());
+  Serial.printf("[handleApiDeviceConfig]: json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -128,6 +128,7 @@ void handleApiWifiConfig() {
   json += "\"dns1\":\"" + jsonEscape(cfg.wifi_dns1) + "\",";
   json += "\"dns2\":\"" + jsonEscape(cfg.wifi_dns2) + "\"";
   json += "}";
+  Serial.printf("[handleApiWifiConfig]: json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -144,12 +145,13 @@ void handleApiMQTTConfig() {
   json += "\"topic_pub_config\":\"" + jsonEscape(cfg.mqtt_topic_publ_conf) + "\",";
   json += "\"number_attempts\":" + String(cfg.mqtt_number_attempts);
   json += "}";
-  Serial.printf("mqtt json: %s\n", json.c_str());
+  Serial.printf("[handleApiMQTTConfig]: json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
 void handleApiHPConfig() {
   String json = "{";
+  json += "\"hp_device_id\":\"" + jsonEscape(cfg.hp_device_id) + "\",";
   json += "\"rxPin\":" + String(cfg.hp_rxPin) + ",";
   json += "\"txPin\":" + String(cfg.hp_txPin) + ",";
   json += "\"frequency\":" + String(cfg.hp_frequency) + ",";
@@ -163,12 +165,13 @@ void handleApiHPConfig() {
   }
   json += "]";
   json += "}";
+  Serial.printf("[handleApiHPConfig]: json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
 void handleSaveDevice() {
   cfg.device_name = server.arg("device_name");
-  cfg.device_id = server.arg("device_id").toInt();  // device_id is hidden filed on html page where is storred decimal value of device_id_hex
+  //cfg.device_id = server.arg("device_id").toInt();  // device_id is hidden filed on html page where is storred decimal value of device_id_hex
   cfg.device_screen_timeout = server.arg("screen_timeout").toInt();
   saveConfig();
   sendFile("/device-saved.html");
@@ -187,16 +190,18 @@ void handleHPDevice() {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
     return;
   }
-  Serial.printf("[handleHPDevice] json: %s\n", server.arg("plain").c_str());
+  Serial.printf("[handleHPDevice]: json: %s\n", server.arg("plain").c_str());
 
+  cfg.hp_device_id = doc["hp_device_id"].as<String>();
   cfg.hp_model = doc["model"].as<String>();
-  Serial.printf("[handleHPDevice] cfg.hp_model: %s\n", cfg.hp_model.c_str());
+  Serial.printf("[handleHPDevice]: cfg.hp_model: %s\n", cfg.hp_model.c_str());
   cfg.hp_rxPin = doc["rxPin"];
   cfg.hp_txPin = doc["txPin"];
   cfg.hp_frequency= doc["frequency"];
 
   JsonVariant keys = doc["items"];
   cfg.hp_keys.clear();
+  cfg.hp_keys.reserve(doc["items"].as<JsonArray>().size());
   for (JsonVariantConst it : doc["items"].as<JsonArrayConst>())
     if (it["key"].is<uint32_t>())
       cfg.hp_keys.push_back(it["key"].as<uint32_t>());

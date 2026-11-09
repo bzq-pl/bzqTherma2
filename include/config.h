@@ -15,7 +15,6 @@ std::vector<strRegister> hp_registers;
 struct ESP32Config {
   // Generic host and device configuration
   String device_name;
-  uint16_t device_id;
   String ntp_tz;
   String ntp_server1;
   String ntp_server2;
@@ -46,6 +45,7 @@ struct ESP32Config {
   int mqtt_number_attempts;
 
   // Heat Pump
+  String hp_device_id; // identifier of heat-pump
   uint32_t hp_frequency; // ms between two queries of all registries
   int8_t hp_rxPin;       // Pin connected to the TX pin of X10A
   int8_t hp_txPin;       // Pin connected to the RX pin of X10A
@@ -56,6 +56,9 @@ struct ESP32Config {
   std::vector<uint32_t> hp_keys;
 };
 ESP32Config cfg;
+ESP32Config cfg_LKG;    // Last Knwon Good configuraiton - stable configuraiton
+                        // used for recovery if new config cuase craching and
+                        // ESP32 cant start and stable work
 
 // ---------- List full content of NVS ----------
 #include "nvs_flash.h"
@@ -105,17 +108,127 @@ void listFullNVS(){
   Serial.printf("===== ZAKOŃCZONO SKANOWANIE. Znaleziono wpisów: %d =====\n\n", count);
 }
 
+void fillAdditionalInfo(ESP32Config x_cfg){
+  JsonDocument doc;
+  DeserializationError error;
+  // load JSON file with models of pumps to get pump ID and pump protocol
+  if (!LittleFS.begin(true)){
+    Serial.println("[loadConfig]: LittleFS mount failed");
+    return;
+  }
+
+  File jsonFile = LittleFS.open("/hp/models.json", "r");
+  if (!jsonFile){
+    Serial.printf("[loadConfig]: can't open JSON file with pumps models\n");
+    return; 
+  }
+  error = deserializeJson(doc, jsonFile);
+  jsonFile.close();
+  if (error){
+    Serial.printf("[loadConfig]: file with pumps models is not correct JSON file. error: %s\n", error.c_str());
+    return; 
+  }
+  JsonArray array = doc["models"];
+  boolean foundPump = false;
+  for (JsonObject pump : array) {
+    if (pump["name"] == x_cfg.hp_model){
+      x_cfg.hp_model_id = pump["id"];  
+      x_cfg.hp_protocol = pump["protocol"];
+      foundPump = true;
+      break;
+    }
+  }
+  if (!foundPump){
+    x_cfg.hp_model_id = -1;  
+    x_cfg.hp_protocol = -1;
+    Serial.printf("[loadConfig]: can't find in file /hp/models.json pump definition for name: %s\n", x_cfg.hp_model.c_str());
+    return;
+  }
+  Serial.printf("[loadConfig]: Pump ID: %d\tProtocol: %d\n", x_cfg.hp_model_id, x_cfg.hp_protocol);
+
+  // load JSON file with configuration to get labels for registers
+  jsonFile = LittleFS.open("/hp/catalog.json", "r");
+  if (!jsonFile){
+    Serial.printf("[loadConfig]: can't open JSON file with registers catalog\n");
+    return; 
+  }
+  error = deserializeJson(doc, jsonFile);
+  jsonFile.close();
+  if (error){
+    Serial.printf("[loadConfig]: file with registers catalog is not correct JSON file. error: %s\n", error.c_str());
+    return; 
+  }
+  array = doc["entries"];
+
+  hp_registers.clear();
+  hp_registers.reserve(x_cfg.hp_keys.size());
+  //hp_registers.reserve(hp_keys_len / sizeof(uint32_t));
+  
+  boolean foundRegister;
+  boolean foundModel;
+  for (int i = 0; i < x_cfg.hp_keys.size(); i++) {
+    uint32_t key = x_cfg.hp_keys[i];
+    Serial.printf("[loadConfig]: handling key number %d with value %d\n", i, x_cfg.hp_keys[i]);
+
+    strRegister r{};
+    r.registerID = (key >> 24);
+    r.offset = (key >> 16) & 0xFF;
+    r.convid = (key >> 4) & 0x3FF;
+    r.size = (key & 0xF);
+
+    // find respective register definition 
+    foundRegister = false;
+    for (JsonObject reg_def : array) {
+      foundModel = false;
+      if (strtol(reg_def["reg"], NULL, 16) == r.registerID &&
+         reg_def["off"] == r.offset &&
+         reg_def["conv"] == r.convid &&
+         reg_def["size"] == r.size){
+        JsonArray models_array = reg_def["m"];
+        foundRegister = true;
+        foundModel = false;
+        for (const int model : models_array) {
+          if (model == x_cfg.hp_model_id){
+            r.label = reg_def["label"] | "";
+            hp_registers.push_back(r);
+            foundModel = true;
+            break;          
+          }
+        }
+        if (foundModel){ 
+          Serial.printf("[loadConfig]: for RegID: %d Offset: %d Conv: %d Size: %d Label is: %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
+          break;
+        }
+      }
+      // if(!foundModel)
+        // Serial.printf("[loadConfig]: can't find pump model ID %d in file /hp/config.json registers definition for RegID: %d Offset: %d Conv: %d Size: %d\n", cfg.hp_model_id, r.registerID, r.offset, r.convid, r.size);
+    }
+    if (!foundRegister){
+      Serial.printf("[loadConfig]: can't find register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
+      return;
+    }
+    
+    // reg[i].label = strdup("Default Label"); // Placeholder, should be replaced with actual label if available
+    // Store the strRegister in a list or array as needed. This is just an example and will depend on how you want to manage the strRegister structures.
+    // hp_registers.push_back(r);
+  } 
+
+}
+
 
 void loadConfig() {
   Preferences prefs;
-  char devIDhex[7];
+  char devMAC[13];
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  snprintf(devMAC, 13, "%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
  
   prefs.begin(String(CONFIG_NVS_NAMESPACE).substring(0,12).c_str(), true); // read-only
   
   cfg.device_name     = prefs.getString("device_name", DEVICE_NAME);
-  cfg.device_id       = prefs.getUInt("device_id", 0xFF);
-  sprintf(devIDhex, "0x%04x", cfg.device_id);
-  Serial.printf("device_id = %d/tdevIDhex = %s\n", cfg.device_id, devIDhex);
+  //cfg.device_id       = prefs.getUInt("device_id", 0xFF);
+  //sprintf(devIDhex, "0x%04x", cfg.device_id);
+  //Serial.printf("device_id = %d/tdevIDhex = %s\n", cfg.device_id, devIDhex);
   cfg.ntp_server1     = prefs.getString("ntp_server1", "pool.ntp.org");
   cfg.ntp_server2     = prefs.getString("ntp_server2", "tempus1.gum.gov.pl");
   cfg.ntp_tz          = prefs.getString("ntp_tz", "CET-1CEST,M3.5.0,M10.5.0/3");
@@ -136,13 +249,14 @@ void loadConfig() {
   cfg.mqtt_password   = prefs.getString("mqtt_password", "");
   cfg.mqtt_buf_size   = prefs.getUInt("mqtt_buf_size", 32768);
   cfg.mqtt_number_attempts = prefs.getInt("mqtt_attempts",3);
-  cfg.mqtt_topic_lastwill = prefs.getString("mqtt_lastwill", String(MQTTtopicPrefix) + "/" + devIDhex + "/lastwill");
-  cfg.mqtt_topic_publ_reading = prefs.getString("mqtt_pub_read", String(MQTTtopicPrefix) + "/" + devIDhex + "/readings");
-  cfg.mqtt_topic_publ_log = prefs.getString("mqtt_pub_log", String(MQTTtopicPrefix) + "/" + devIDhex + "/log");
-  cfg.mqtt_topic_publ_conf = prefs.getString("mqtt_pub_conf", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/show");
-  cfg.mqtt_topic_subs_power = prefs.getString("mqtt_sub_power", String(MQTTtopicPrefix) + "/" + devIDhex + "/power");
-  cfg.mqtt_topic_subs_config = prefs.getString("mqtt_sub_config", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/load");
+  cfg.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devMAC + "/lastwill";
+  cfg.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devMAC + "/readings";
+  cfg.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devMAC + "/log";
+  cfg.mqtt_topic_publ_conf = String(MQTTtopicPrefix) + "/" + devMAC + "/config/show";
+  cfg.mqtt_topic_subs_power = String(MQTTtopicPrefix) + "/" + devMAC + "/power";
+  cfg.mqtt_topic_subs_config = String(MQTTtopicPrefix) + "/" + devMAC + "/config/load";
 
+  cfg.hp_device_id = prefs.getString("hp_device_id", "New heat pump");
   cfg.hp_frequency = prefs.getInt("hp_frequency", 60);
   cfg.hp_model = prefs.getString("hp_model", "");
   cfg.hp_rxPin = prefs.getInt("hp_rxPin");
@@ -163,9 +277,7 @@ void loadConfig() {
   }
   //strRegister* reg = new strRegister[hp_keys_len / sizeof(uint32_t)]; // Allocate memory for the strRegister array
   
-  File jsonFile;
   JsonDocument doc;
-  JsonArray array;
   DeserializationError error;
   // load JSON file with models of pumps to get pump ID and pump protocol
   if (!LittleFS.begin(true)){
@@ -173,7 +285,7 @@ void loadConfig() {
     return;
   }
 
-  jsonFile = LittleFS.open("/hp/models.json", "r");
+  File jsonFile = LittleFS.open("/hp/models.json", "r");
   if (!jsonFile){
     Serial.printf("[loadConfig]: can't open JSON file with pumps models\n");
     return; 
@@ -184,7 +296,11 @@ void loadConfig() {
     Serial.printf("[loadConfig]: file with pumps models is not correct JSON file. error: %s\n", error.c_str());
     return; 
   }
-  array = doc["models"];
+
+  fillAdditionalInfo(cfg);
+  
+  /*
+  JsonArray array = doc["models"];
   boolean foundPump = false;
   for (JsonObject pump : array) {
     if (pump["name"] == cfg.hp_model){
@@ -195,6 +311,8 @@ void loadConfig() {
     }
   }
   if (!foundPump){
+    cfg.hp_model_id = -1;  
+    cfg.hp_protocol = -1;
     Serial.printf("[loadConfig]: can't find in file /hp/models.json pump definition for name: %s\n", cfg.hp_model.c_str());
     return;
   }
@@ -214,8 +332,11 @@ void loadConfig() {
   }
   array = doc["entries"];
 
+  hp_registers.clear();
   hp_registers.reserve(hp_keys_len / sizeof(uint32_t));
-
+  
+  boolean foundRegister;
+  boolean foundModel;
   for (int i = 0; i < hp_keys_len / sizeof(uint32_t); i++) {
     uint32_t key = cfg.hp_keys[i];
     Serial.printf("[loadConfig]: handling key number %d with value %d\n", i, cfg.hp_keys[i]);
@@ -227,9 +348,9 @@ void loadConfig() {
     r.size = (key & 0xF);
 
     // find respective register definition 
-    boolean foundRegister = false;
+    foundRegister = false;
     for (JsonObject reg_def : array) {
-      boolean foundModel = false;
+      foundModel = false;
       if (strtol(reg_def["reg"], NULL, 16) == r.registerID &&
          reg_def["off"] == r.offset &&
          reg_def["conv"] == r.convid &&
@@ -254,16 +375,16 @@ void loadConfig() {
         // Serial.printf("[loadConfig]: can't find pump model ID %d in file /hp/config.json registers definition for RegID: %d Offset: %d Conv: %d Size: %d\n", cfg.hp_model_id, r.registerID, r.offset, r.convid, r.size);
     }
     if (!foundRegister){
-      Serial.printf("[loadConfig]: can't register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
+      Serial.printf("[loadConfig]: can't find register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
       return;
     }
     
     // reg[i].label = strdup("Default Label"); // Placeholder, should be replaced with actual label if available
     // Store the strRegister in a list or array as needed. This is just an example and will depend on how you want to manage the strRegister structures.
-    hp_registers.push_back(r);
+    // hp_registers.push_back(r);
   } 
   // File catalogJsonFile = LittleFS.open("/hp/catalog.json", "r");
-
+  */
 
   prefs.end();
 }
@@ -271,13 +392,15 @@ void loadConfig() {
 void saveConfig() {
   Preferences prefs;
 
-  char devIDhex[7];
-  sprintf(devIDhex, "0x%04x", cfg.device_id);
+  char devMAC[13];
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  snprintf(devMAC, 13, "%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
   prefs.begin(String(CONFIG_NVS_NAMESPACE).substring(0,12).c_str(), false); // read-write
 
   prefs.putString("device_name", cfg.device_name);
-  prefs.putUInt("device_id", cfg.device_id);
+  //prefs.putUInt("device_id", cfg.device_id);
   prefs.putString("ntp_server1", cfg.ntp_server1);
   prefs.putString("ntp_server2", cfg.ntp_server2);
   prefs.putString("ntp_tz", cfg.ntp_tz);
@@ -292,26 +415,26 @@ void saveConfig() {
   prefs.putString("wifi_dns1", cfg.wifi_dns1);
   prefs.putString("wifi_dns2", cfg.wifi_dns2);
 
+  // need to update below cfg values because they are derived from other config variables.
+  cfg.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devMAC + "/lastwill";
+  cfg.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devMAC + "/readings";
+  cfg.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devMAC + "/log";
+  cfg.mqtt_topic_publ_conf = String(MQTTtopicPrefix) + "/" + devMAC + "/config/show";
+  cfg.mqtt_topic_subs_power = String(MQTTtopicPrefix) + "/" + devMAC + "/power";
+  cfg.mqtt_topic_subs_config = String(MQTTtopicPrefix) + "/" + devMAC + "/config/load";
   prefs.putString("mqtt_server", cfg.mqtt_server);
   prefs.putInt("mqtt_port", cfg.mqtt_port);
   prefs.putString("mqtt_user", cfg.mqtt_user);
   prefs.putString("mqtt_password", cfg.mqtt_password);
   prefs.putInt("mqtt_attempts",cfg.mqtt_number_attempts);
-  prefs.putString("mqtt_lastwill", String(MQTTtopicPrefix) + "/" + devIDhex + "/lastwill");
-  prefs.putString("mqtt_pub_read", String(MQTTtopicPrefix) + "/" + devIDhex + "/readings");
-  prefs.putString("mqtt_pub_log", String(MQTTtopicPrefix) + "/" + devIDhex + "/log");
-  prefs.putString("mqtt_pub_conf", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/show");
-  prefs.putString("mqtt_sub_power", String(MQTTtopicPrefix) + "/" + devIDhex + "/power");
-  prefs.putString("mqtt_sub_config", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/load");
-
-  // need to update below cfg values because they are derived from other config variables.
-  cfg.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devIDhex + "/lastwill";
-  cfg.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devIDhex + "/readings";
-  cfg.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devIDhex + "/log";
-  cfg.mqtt_topic_publ_conf = String(MQTTtopicPrefix) + "/" + devIDhex + "/config/show";
-  cfg.mqtt_topic_subs_power = String(MQTTtopicPrefix) + "/" + devIDhex + "/power";
-  cfg.mqtt_topic_subs_config = String(MQTTtopicPrefix) + "/" + devIDhex + "/config/load";
+  // prefs.putString("mqtt_lastwill", cfg.mqtt_topic_lastwill);
+  // prefs.putString("mqtt_pub_read", cfg.mqtt_topic_publ_reading);
+  // prefs.putString("mqtt_pub_log", cfg.mqtt_topic_publ_log);
+  // prefs.putString("mqtt_pub_conf", cfg.mqtt_topic_publ_conf);
+  // prefs.putString("mqtt_sub_power", cfg.mqtt_topic_subs_power);
+  // prefs.putString("mqtt_sub_config", cfg.mqtt_topic_subs_config);
   
+  prefs.putString("hp_device_id", cfg.hp_device_id);
   prefs.putInt("hp_frequency", cfg.hp_frequency);
   prefs.putInt("hp_rxPin", cfg.hp_rxPin);
   prefs.putInt("hp_txPin", cfg.hp_txPin);
@@ -321,7 +444,7 @@ void saveConfig() {
     size_t keys_size = cfg.hp_keys.size() * sizeof(uint32_t);
     size_t saved_size = prefs.putBytes("hp_keys", cfg.hp_keys.data(), keys_size);
     if (saved_size != keys_size)
-      Serial.printf("[saveConfig] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
+      Serial.printf("[saveConfig]: Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
   }
   //prefs.putBytes("hp_keys", cfg.hp_keys, sizeof(cfg.hp_keys)); 
   
@@ -334,5 +457,183 @@ void clearConfig() {
   prefs.begin(String(CONFIG_NVS_NAMESPACE).substring(0,12).c_str(), false); // read-write
   prefs.clear();
   prefs.end();
+}
+
+void restoreLKGconfig() {
+  Preferences prefs;
+  char devMAC[13];
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  snprintf(devMAC, 13, "%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+ 
+  Serial.printf("[restoreLKGconfig]: beginning of Last Known Good configuration restore!\n");
+
+  prefs.begin(String(CONFIG_NVS_NAMESPACE).substring(0,12).c_str(), true); // read-only
+  
+  if (!loadConfig_LKG()){ // just to be secure - let's load recent version Last Known Good config from NVS
+    Serial.printf("[restoreLKGconfig]: ERROR: load Last Known Good config from NVS failed! can't restore\n");
+    return; 
+  } 
+      
+  Serial.printf("[restoreLKGconfig]: recent version of Last Known Good config read from NVS!\n");
+
+  prefs.putString("device_name", cfg_LKG.device_name);
+  prefs.putString("ntp_server1", cfg_LKG.ntp_server1);
+  prefs.putString("ntp_server2", cfg_LKG.ntp_server2);
+  prefs.putString("ntp_tz", cfg_LKG.ntp_tz);
+  prefs.putInt("screen_timeout", cfg_LKG.device_screen_timeout);
+
+  /*
+  prefs.putString("wifi_ssid", cfg.wifi_ssid);
+  prefs.putString("wifi_pass", cfg.wifi_password);
+  prefs.putBool("wifi_dhcp", cfg.wifi_useDHCP);
+  prefs.putString("wifi_ip", cfg.wifi_staticIP);
+  prefs.putString("wifi_gw", cfg.wifi_gateway);
+  prefs.putString("wifi_sn", cfg.wifi_subnet);
+  prefs.putString("wifi_dns1", cfg.wifi_dns1);
+  prefs.putString("wifi_dns2", cfg.wifi_dns2);
+
+  prefs.putString("mqtt_server", cfg.mqtt_server);
+  prefs.putInt("mqtt_port", cfg.mqtt_port);
+  prefs.putString("mqtt_user", cfg.mqtt_user);
+  prefs.putString("mqtt_password", cfg.mqtt_password);
+  */
+  prefs.putInt("mqtt_attempts",cfg_LKG.mqtt_number_attempts);
+  /*
+  prefs.putString("mqtt_lastwill", String(MQTTtopicPrefix) + "/" + devIDhex + "/lastwill");
+  prefs.putString("mqtt_pub_read", String(MQTTtopicPrefix) + "/" + devIDhex + "/readings");
+  prefs.putString("mqtt_pub_log", String(MQTTtopicPrefix) + "/" + devIDhex + "/log");
+  prefs.putString("mqtt_pub_conf", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/show");
+  prefs.putString("mqtt_sub_power", String(MQTTtopicPrefix) + "/" + devIDhex + "/power");
+  prefs.putString("mqtt_sub_config", String(MQTTtopicPrefix) + "/" + devIDhex + "/config/load");
+  */
+
+  // need to update below cfg values because they are derived from other config variables.
+  cfg_LKG.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devMAC + "/lastwill";
+  cfg_LKG.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devMAC + "/readings";
+  cfg_LKG.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devMAC + "/log";
+  cfg_LKG.mqtt_topic_publ_conf = String(MQTTtopicPrefix) + "/" + devMAC + "/config/show";
+  cfg_LKG.mqtt_topic_subs_power = String(MQTTtopicPrefix) + "/" + devMAC + "/power";
+  cfg_LKG.mqtt_topic_subs_config = String(MQTTtopicPrefix) + "/" + devMAC + "/config/load";
+  
+  prefs.putString("hp_device_id", cfg_LKG.hp_device_id);
+  prefs.putInt("hp_frequency", cfg_LKG.hp_frequency);
+  prefs.putInt("hp_rxPin", cfg_LKG.hp_rxPin);
+  prefs.putInt("hp_txPin", cfg_LKG.hp_txPin);
+  prefs.putString("hp_model", cfg_LKG.hp_model);
+
+  if (!cfg_LKG.hp_keys.empty()){
+    size_t keys_size = cfg_LKG.hp_keys.size() * sizeof(uint32_t);
+    size_t saved_size = prefs.putBytes("hp_keys", cfg_LKG.hp_keys.data(), keys_size);
+    if (saved_size != keys_size)
+      Serial.printf("[restoreLKGconfig]: Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
+  }
+  //prefs.putBytes("hp_keys", cfg.hp_keys, sizeof(cfg.hp_keys)); 
+  
+  prefs.end();
+
+  Serial.printf("[restoreLKGconfig]: data restored and ESP32 will reboot now in 5 seconds!\n");
+  delay(5000);
+  esp_restart();
+}
+
+JsonDocument configToJson(const ESP32Config& c, const char* type = "current", bool includeSecrets = false){
+  
+  JsonDocument xJsonConfig;
+
+  xJsonConfig["schema"]      = 1;
+  xJsonConfig["config_type"] = type;                       // "current", "lkg" or "pending"
+  xJsonConfig["mac"]         = WiFi.macAddress();
+
+  JsonObject o = xJsonConfig["config"].to<JsonObject>();
+  o["device_name"]           = c.device_name;
+  o["device_screen_timeout"] = c.device_screen_timeout;
+
+  JsonObject ntp = o["ntp"].to<JsonObject>();
+  ntp["tz"]      = c.ntp_tz;
+  ntp["server1"] = c.ntp_server1;
+  ntp["server2"] = c.ntp_server2;
+
+  JsonObject mqtt = o["mqtt"].to<JsonObject>();
+  mqtt["server"] = c.mqtt_server;
+  mqtt["port"]   = c.mqtt_port;
+  mqtt["user"]   = c.mqtt_user;
+  if (includeSecrets)
+    mqtt["password"] = c.mqtt_password;
+  mqtt["buf_size"]  = c.mqtt_buf_size;
+  mqtt["number_attempts"] = c.mqtt_number_attempts;
+
+
+  JsonObject hp = o["hp"].to<JsonObject>();
+  hp["device_id"] = c.hp_device_id;
+  hp["frequency"] = c.hp_frequency;
+  hp["rx_pin"]    = c.hp_rxPin;
+  hp["tx_pin"]    = c.hp_txPin;
+  hp["model"]     = c.hp_model;
+  JsonArray keys = hp["keys"].to<JsonArray>();
+  for (uint32_t k : c.hp_keys)
+    keys.add(k);
+
+  JsonArray regs = hp["registers"].to<JsonArray>();
+  for (uint32_t k : c.hp_keys) {
+    JsonObject r = regs.add<JsonObject>();
+    char reg[8];
+    snprintf(reg, sizeof(reg), "0x%02X", (unsigned)(k >> 24));
+    r["reg"]    = String(reg);                              // "0x10", same notation as the definition files
+    r["offset"] = (k >> 16) & 0xFF;
+    r["conv"]   = (k >> 4) & 0x3FF;
+    r["size"]   = k & 0xF;
+  }
+
+  addDeviceStatus(xJsonConfig);
+  return xJsonConfig;
+}
+
+void configPrint(ESP32Config x_cfg){
+  Serial.printf("configPrint:\n------------------------------\n");
+  Serial.printf("device_name:\t%s\n", x_cfg.device_name.c_str());
+  Serial.printf("ntp_tz:\t%s\n", x_cfg.ntp_tz.c_str());
+  Serial.printf("ntp_server1:\t%s\n", x_cfg.ntp_server1.c_str());
+  Serial.printf("ntp_server2:\t%s\n", x_cfg.ntp_server2.c_str());
+  Serial.printf("device_screen_timeout:\t%d\n", x_cfg.device_screen_timeout);
+
+  // WiFi and IP configuration
+  Serial.printf("wifi_ssid:\t%s\n", x_cfg.wifi_ssid.c_str());
+  Serial.printf("wifi_password:\t%s\n", x_cfg.wifi_password.c_str());
+  Serial.printf("wifi_useDHCP:\t%d\n", x_cfg.wifi_useDHCP);
+  Serial.printf("wifi_staticIP:\t%s\n", x_cfg.wifi_staticIP.c_str());
+  Serial.printf("wifi_gateway:\t%s\n", x_cfg.wifi_gateway.c_str());
+  Serial.printf("wifi_subnet:\t%s\n", x_cfg.wifi_subnet.c_str());
+  Serial.printf("wifi_dns1:\t%s\n", x_cfg.wifi_dns1.c_str());
+  Serial.printf("wifi_dns2:\t%s\n", x_cfg.wifi_dns2.c_str());
+  
+  // MQTT
+  Serial.printf("mqtt_server:\t%s\n", x_cfg.mqtt_server.c_str());
+  Serial.printf("mqtt_port:\t%d\n", x_cfg.mqtt_port);
+  Serial.printf("mqtt_user:\t%s\n", x_cfg.mqtt_user.c_str());
+  Serial.printf("mqtt_password:\t%s\n", x_cfg.mqtt_password.c_str());
+  Serial.printf("mqtt_buf_size:\t%d\n", x_cfg.mqtt_buf_size);
+  Serial.printf("mqtt_topic_lastwill:\t%s\n", x_cfg.mqtt_topic_lastwill.c_str());
+  Serial.printf("mqtt_topic_publ_reading:\t%s\n", x_cfg.mqtt_topic_publ_reading.c_str());
+  Serial.printf("mqtt_topic_publ_log:\t%s\n", x_cfg.mqtt_topic_publ_log.c_str());
+  Serial.printf("mqtt_topic_publ_conf:\t%s\n", x_cfg.mqtt_topic_publ_conf.c_str());
+  Serial.printf("mqtt_topic_subs_power:\t%s\n", x_cfg.mqtt_topic_subs_power.c_str());
+  Serial.printf("mqtt_topic_subs_config:\t%s\n", x_cfg.mqtt_topic_subs_config.c_str());
+  Serial.printf("mqtt_number_attempts:\t%d\n", x_cfg.mqtt_number_attempts);
+
+  // Heat Pump
+  Serial.printf("hp_device_id:\t%s\n", x_cfg.hp_device_id.c_str()); // identifier of heat-pump
+  Serial.printf("hp_frequency:\t%d\n", x_cfg.hp_frequency); // ms between two queries of all registries
+  Serial.printf("hp_rxPin:\t%d\n", x_cfg.hp_rxPin);       // Pin connected to the TX pin of X10A
+  Serial.printf("hp_txPin:\t%d\n", x_cfg.hp_txPin);       // Pin connected to the RX pin of X10A
+  Serial.printf("hp_model:\t%s\n", x_cfg.hp_model.c_str());       // Heat pump model
+  Serial.printf("hp_model_id:\t%d\n", x_cfg.hp_model_id);
+  Serial.printf("hp_protocol:\t%d\n", x_cfg.hp_protocol);      // Heat pump protocol
+  // std::vector<uint32_t> hp_keys;
+  for (uint32_t k : x_cfg.hp_keys)
+    Serial.printf("\thp_key:%lu\n", k);
+
+
+
 }
 

@@ -28,12 +28,13 @@ button:hover{background:#1a5fc0;}
   <p class="info">MAC: <span id="mac" style="font-weight:bold;">--</span></p>
   
   <label>Device name: <input type="text" id="device_name" name="device_name" required> </label>
-
+<!--
   <label>Device ID: <input type="text" id="device_id_hex"
        pattern="(0[xX])?[0-9a-fA-F]{1,4}"
        title="Hex value, for example 0x00FF" required>
   </label>
   <input type="hidden" id="device_id" name="device_id">
+-->
 <!--
   <p class="info">Software version: <span id="software_version">--</span></p>
   <p class="info">Battery level: <span id="bat_level">--</span></p>
@@ -89,8 +90,8 @@ async function loadCurrentConfig(){
     const data = await res.json();
     document.getElementById('mac').textContent = data.mac;
     document.getElementById('device_name').value = data.device_name;
-    document.getElementById('device_id_hex').value = toHex(data.device_id, 4);
-    document.getElementById('device_id').value = data.device_id;
+    //document.getElementById('device_id_hex').value = toHex(data.device_id, 4);
+    //document.getElementById('device_id').value = data.device_id;
     document.getElementById('software_version').textContent = data.software_version;
     document.getElementById('bat_level').textContent = data.bat_level;
     document.getElementById('bat_state').textContent = data.bat_state;

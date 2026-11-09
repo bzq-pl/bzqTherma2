@@ -5,8 +5,18 @@
 const char* MQTTtopicPrefix= "bzqTherma2";
 unsigned long long xLastScreenActivated = 0;
 
+// variables needed for controling if ESP32 is running with stable config or it shoudl revert to Last Known Good
+const int  BOOT_LIMIT      = 3;
+const unsigned long STABLE_MS = 5UL * 60 * 1000;
+bool stableHandled = false;
+
 /*
 pio run -t uploadfs  
+*/
+
+/*
+Before you start working: git pull
+When you finish: git add ., git commit -m "...", git push
 */
 
 #if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough) || defined(ARDUINO_M5Stack_Core_Basic_v2_7)
@@ -62,9 +72,15 @@ void ntp_sync();
 String readLocalTime();
 void sendFile(const char* path, const char* type = "text/html");
 void bzqPrintf(LogLevel level, const char *format, ...);
+bool loadConfig_LKG();
+void bootGuard();
+void bootGuardLoop();
+void addDeviceStatus(JsonObject dst);
+void addDeviceStatus(JsonDocument& doc);
 
 #include "bzq_OTA.h"
 #include "config.h"
+#include "config_LKG.h"
 #include "web_server.h"
 #include "bzq_mqtt.h"
 
@@ -78,12 +94,14 @@ void setup() {
   Serial.begin(115200);
   delay(200);
 
+  bootGuard();
+
   auto M5cfg = M5.config();
   M5.begin(M5cfg);
   M5.Display.setTextSize(2);
   M5.Display.println("M5 booting ....");
 
-  //listFullNVS();
+  listFullNVS();
   loadConfig();
   
   M5.Display.println("Config loaded.");
@@ -129,6 +147,7 @@ void setup() {
 
 void loop() {
   unsigned long long xMicrosAtLoop = esp_timer_get_time();
+  bootGuardLoop();
   M5.update();
   if ((xMicrosAtLoop) > (xLastScreenActivated + (cfg.device_screen_timeout*1000000))){
     // turn of the screen
@@ -274,7 +293,7 @@ void sendFile(const char* path, const char* type) {
     return;
   }
   server.streamFile(f, type);
-  Serial.printf("[sendFile] %s\n", path);
+  Serial.printf("[sendFile]: %s\n", path);
   f.close();
 }
 
@@ -329,4 +348,55 @@ void bzqPrintf(LogLevel level, const char *format, ...) {
     }
 
     free(buffer);
+}
+
+void bootGuard() {                       // call first in setup()
+  Preferences p;
+  p.begin("bootguard", false);
+  uint8_t boots = p.getUChar("boots", 0) + 1;
+  p.putUChar("boots", boots);            // saved before anything risky runs
+  Serial.printf("[bootGuard]: risky boot: %d out of limit: %d\n", boots, BOOT_LIMIT);
+  bool pending = p.getBool("pending", false);
+  Serial.printf("[bootGuard]: pending: %d\n", pending);
+  p.end();
+
+  if (boots > BOOT_LIMIT) {
+    Serial.printf("[bootGuard]: number of boots crossed limit: %d and config will be restored from Last Known Good.\n", BOOT_LIMIT);
+    if (pending)
+      restoreLKGconfig();  // your function: copy "good" -> active, clear pending 
+    p.begin("bootguard", false);
+    p.putUChar("boots", 0); 
+    p.putBool("pending", false);
+    p.end();
+  }
+}
+
+void bootGuardLoop() {                   // call from loop()
+  if (!stableHandled && millis() > STABLE_MS && MQTTclient.connected()) {
+    Serial.printf("[bootGuardLoop]: timeout for config stabilization passed. Reseting boot count and clearing 'pending' flag.\n");
+    stableHandled = true;
+    Preferences p;
+    p.begin("bootguard", false);
+    p.putUChar("boots", 0);
+    p.putBool("pending", false);         // the active config is now proven
+    p.end();
+  }
+}
+
+void addDeviceStatus(JsonObject dst) {
+  dst["device"] = cfg.device_name;
+  dst["MAC"] = WiFi.macAddress();  
+  dst["version"]  = VERSION;                                   // fine if VERSION is a string literal
+  dst["UpTime"]   = (int64_t)(esp_timer_get_time() / 1000000); // seconds since boot
+  dst["IP"]       = WiFi.localIP().toString();                 // String: copied into the document
+  dst["Signal"]   = WiFi.RSSI();
+  dst["FreeMem"]  = ESP.getFreeHeap();
+  dst["connection time stamp"] = readLocalTime();      // see note below
+}
+
+// convenience overload for a JsonDocument
+void addDeviceStatus(JsonDocument& doc) {
+  if (doc.isNull())
+    doc.to<JsonObject>();     // an empty document becomes an object
+  addDeviceStatus(doc.as<JsonObject>());      // an existing object keeps its other fields
 }

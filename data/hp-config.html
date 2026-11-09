@@ -14,6 +14,7 @@
 <!-- Step 0: integration with heat pump parameters -->
 <section id="integrParam">
   <h3>0. Integration with pump</h3>
+  <label>Heat pump ID: <input type="text" id="hp_id" name="hp_id"> </label>
   <label>Rx pin: <input type="number" id="rxPin" name="rxPin"> </label>
   <label>Tx pin: <input type="number" id="txPin" name="txPin"> </label>
   <label>Frequeancy of read [s]: <input type="number" id="frequency" name="frequency"> </label>
@@ -77,12 +78,13 @@ let savedParams = {};                 // pin and frequency values as stored on t
 
 function readParams() {
   const num = id => { const v = $(id).value.trim(); return v === '' ? null : parseInt(v, 10); };
-  return { rxPin: num('rxPin'), txPin: num('txPin'), frequency: num('frequency') };
+  const str = id => $(id).value.trim();
+  return { hp_device_id: str('hp_id'), rxPin: num('rxPin'), txPin: num('txPin'), frequency: num('frequency') };
 }
 
 function paramsDirty() {
   const p = readParams();
-  return p.rxPin !== savedParams.rxPin || p.txPin !== savedParams.txPin || p.frequency !== savedParams.frequency;
+  return p.hp_device_id !== savedParams.hp_device_id || p.rxPin !== savedParams.rxPin || p.txPin !== savedParams.txPin || p.frequency !== savedParams.frequency;
 }
 
 function paramsError(p) {
@@ -129,6 +131,7 @@ async function init() {
   let current = { model: '', keys: [] };
   try { current = await getJson('/api/hp-config'); } catch (e) { /* nothing stored yet */ }
   
+  $('hp_id').value      = current.hp_device_id      ?? '';
   $('rxPin').value      = current.rxPin      ?? '';
   $('txPin').value      = current.txPin      ?? '';
   $('frequency').value  = current.frequency  ?? '';
@@ -368,7 +371,7 @@ function updateButtons() {
   $('saveMsg').textContent = '';
 }
 
-['rxPin', 'txPin', 'frequency'].forEach(id => $(id).addEventListener('input', updateButtons));
+['hp_id', 'rxPin', 'txPin', 'frequency'].forEach(id => $(id).addEventListener('input', updateButtons));
 
 $('saveBtn').onclick = async () => {
   const p = readParams();
@@ -386,6 +389,7 @@ $('saveBtn').onclick = async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        hp_device_id: p.hp_device_id,
         model: models[modelId].name,
         rxPin: p.rxPin,
         txPin: p.txPin,
@@ -393,6 +397,7 @@ $('saveBtn').onclick = async () => {
         items
       })
     });
+    // console.log("p.hp_device_id = " + p.hp_device_id);
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(j.error || 'HTTP ' + r.status);
     saved = new Set(selected);
