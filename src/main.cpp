@@ -54,6 +54,7 @@ enum LogLevel {
     LOG_WARN,
     LOG_ERROR
 };
+std::vector<uint8_t> registryIDs;
 
 #include <LittleFS.h>
 
@@ -83,6 +84,7 @@ void addDeviceStatus(JsonDocument& doc);
 #include "config_LKG.h"
 #include "web_server.h"
 #include "bzq_mqtt.h"
+#include "comm.h"
 
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 10000;
 
@@ -103,6 +105,8 @@ void setup() {
 
   listFullNVS();
   loadConfig();
+
+  MySerial.begin(9600, SERIAL_CONFIG, cfg.hp_rxPin, cfg.hp_txPin);
   
   M5.Display.println("Config loaded.");
   M5.Display.println("Connecting WiFi...");
