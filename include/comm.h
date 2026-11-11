@@ -1,6 +1,6 @@
 #include <HardwareSerial.h>
 
-HardwareSerial MySerial(1);
+HardwareSerial hpSerial(1);
 #define SERIAL_CONFIG (SERIAL_8E1)
 #define SERIAL_FLUSH_TX_ONLY false
 
@@ -69,8 +69,8 @@ bool queryRegistry(char regID, unsigned char *buffer, char protocol='I')
   }
   Serial.printf("Querying register 0x%02x... ", regID);
   //Sending command to serial
-  MySerial.flush(SERIAL_FLUSH_TX_ONLY); //Prevent possible pending info on the read
-  MySerial.write((uint8_t*) prep, queryLength);
+  hpSerial.flush(SERIAL_FLUSH_TX_ONLY); //Prevent possible pending info on the read
+  hpSerial.write((uint8_t*) prep, queryLength);
   ulong start = /*millis()*/(esp_timer_get_time());
 
   int len = 0;
@@ -78,9 +78,9 @@ bool queryRegistry(char regID, unsigned char *buffer, char protocol='I')
 
   while ((len < replyLen) && (/*millis()*/(esp_timer_get_time()) < (start + SER_TIMEOUT)))
   {
-    if (MySerial.available())
+    if (hpSerial.available())
     {
-      buffer[len++] = MySerial.read();
+      buffer[len++] = hpSerial.read();
       if (protocol == 'I' && len == 3)
       {
         // Override reply length with the actual one (not counting already read bytes, see doc/Daikin I protocol.md)

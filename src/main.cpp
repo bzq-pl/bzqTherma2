@@ -106,7 +106,7 @@ void setup() {
   listFullNVS();
   loadConfig();
 
-  MySerial.begin(9600, SERIAL_CONFIG, cfg.hp_rxPin, cfg.hp_txPin);
+  hpSerial.begin(9600, SERIAL_CONFIG, cfg.hp_rxPin, cfg.hp_txPin);
   
   M5.Display.println("Config loaded.");
   M5.Display.println("Connecting WiFi...");
