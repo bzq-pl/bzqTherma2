@@ -56,6 +56,12 @@ enum LogLevel {
 };
 std::vector<uint8_t> registryIDs;
 
+struct RawSnapshot {
+  uint32_t ts;                    // epoch seconds (or uptime if there is no valid time yet)
+  uint16_t cfgRev;                // configuration revision when it was read
+  std::vector<uint8_t> buffer_data;      // repeated: [regID][len][reply bytes...]
+};
+
 #include <LittleFS.h>
 
 IPAddress apIP;
@@ -129,7 +135,7 @@ void setup() {
     // server.begin();
 
     // ---- Your normal application code/setup goes here ----
-    xLastScreenActivated = (unsigned long long)esp_timer_get_time();
+    xLastScreenActivated = (int64_t)esp_timer_get_time();
   }
   
   if (!LittleFS.begin(true))
@@ -150,7 +156,7 @@ void setup() {
 
 
 void loop() {
-  unsigned long long xMicrosAtLoop = esp_timer_get_time();
+  int64_t xMicrosAtLoop = esp_timer_get_time();
   bootGuardLoop();
   M5.update();
   if ((xMicrosAtLoop) > (xLastScreenActivated + (cfg.device_screen_timeout*1000000))){

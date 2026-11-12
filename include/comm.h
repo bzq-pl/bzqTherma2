@@ -52,7 +52,7 @@ int get_reply_len(char regID, char protocol='I')
 bool queryRegistry(char regID, unsigned char *buffer, char protocol='I')
 {
 
-  Serial.printf("QueringRegister: %s\n", buffer);
+  // Serial.printf("QueringRegister: %s\n", buffer);
 
   //preparing command:
   unsigned char prep[] = {0x03, 0x40, regID, 0x00};
@@ -71,7 +71,7 @@ bool queryRegistry(char regID, unsigned char *buffer, char protocol='I')
   //Sending command to serial
   hpSerial.flush(SERIAL_FLUSH_TX_ONLY); //Prevent possible pending info on the read
   hpSerial.write((uint8_t*) prep, queryLength);
-  ulong start = /*millis()*/(esp_timer_get_time());
+  int64_t start = /*millis()*/(esp_timer_get_time());
 
   int len = 0;
   int replyLen = get_reply_len(regID, protocol);
