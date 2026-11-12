@@ -108,7 +108,7 @@ void handleApiDeviceConfig() {
   json += "\"bat_state\":\"" + jsonEscape(state) + "\",";
   json += "\"bat_voltage\":" + String(M5.Power.getBatteryVoltage()) + ",";
   json += "\"bat_current\":" + String(M5.Power.getBatteryCurrent()) + ",";
-  json += "\"device_uptime\":" + String((unsigned long long)esp_timer_get_time()/1000000) + ",";
+  json += "\"device_uptime\":" + String((int64_t)esp_timer_get_time()/1000000) + ",";
   json += "\"device_freemem\":" + String((float)(ESP.getFreeHeap()/1024),1) + ",";
   json += "\"sdcard_freespace\":\"" + xSDcardFreeSpace + "\",";
   json += "\"screen_timeout\":" + String(cfg.device_screen_timeout);
