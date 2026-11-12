@@ -4,6 +4,7 @@
 
 const char* MQTTtopicPrefix= "bzqTherma2";
 unsigned long long xLastScreenActivated = 0;
+unsigned long long xLastRegRead = 0;
 
 // variables needed for controling if ESP32 is running with stable config or it shoudl revert to Last Known Good
 const int  BOOT_LIMIT      = 3;
@@ -85,7 +86,9 @@ void addDeviceStatus(JsonDocument& doc);
 #include "web_server.h"
 #include "bzq_mqtt.h"
 #include "comm.h"
+#include "converters.h"
 
+Converter conertert;
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 10000;
 
 String xDeviceName = DEVICE;
@@ -152,6 +155,7 @@ void setup() {
 void loop() {
   unsigned long long xMicrosAtLoop = esp_timer_get_time();
   bootGuardLoop();
+
   M5.update();
   if ((xMicrosAtLoop) > (xLastScreenActivated + (cfg.device_screen_timeout*1000000))){
     // turn of the screen
@@ -183,6 +187,36 @@ void loop() {
   if (captivePortalActive)
     dnsServer.processNextRequest();
   ArduinoOTA.handle();
+}
+
+void hpLoop(void *){
+  for(;;){
+    unsigned long long xStartLoop = esp_timer_get_time();
+
+    for (int i = 0; registryIDs.size(); i++){
+      unsigned char buff[64] = {0};
+      int tries = 0;
+      while (!queryRegistry(registryIDs[i], buff, cfg.hp_protocol) && tries++ < cfg.hp_query_rerty)
+      {
+        Serial.println("Retrying...");
+        delay(200);
+      }
+      unsigned char receivedRegistryID = cfg.hp_protocol == 'S' ? buff[0] : buff[1];
+      if (registryIDs[i] == receivedRegistryID) //if replied registerID is coherent with the command
+      {
+        //converter.readRegistryValues(buff, cfg.hp_protocol); //process all values from the register
+        //updateValues(registryIDs[i]);       //add read value to JSON message
+      }
+
+    }
+  
+    //
+    Serial.printf("Done. Waiting %ld ms...", (long)(cfg.hp_frequency - ((esp_timer_get_time() - xStartLoop)/1000000)));
+    while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){
+      delay(500);
+    }
+  }
+  //uxTaskGetStackHighWaterMark()
 }
 
 // put function definitions here:

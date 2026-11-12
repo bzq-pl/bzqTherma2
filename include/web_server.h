@@ -155,6 +155,7 @@ void handleApiHPConfig() {
   json += "\"rxPin\":" + String(cfg.hp_rxPin) + ",";
   json += "\"txPin\":" + String(cfg.hp_txPin) + ",";
   json += "\"frequency\":" + String(cfg.hp_frequency) + ",";
+  json += "\"qry_retry\":" + String(cfg.hp_query_rerty) + ",";
   json += "\"model\":\"" + jsonEscape(cfg.hp_model) + "\",";
   json += "\"keys\":[";
   if (!cfg.hp_keys.empty())
@@ -198,6 +199,7 @@ void handleHPDevice() {
   cfg.hp_rxPin = doc["rxPin"];
   cfg.hp_txPin = doc["txPin"];
   cfg.hp_frequency= doc["frequency"];
+  cfg.hp_query_rerty = doc["qry_retry"];
 
   JsonVariant keys = doc["items"];
   cfg.hp_keys.clear();

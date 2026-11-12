@@ -47,6 +47,7 @@ struct ESP32Config {
   // Heat Pump
   String hp_device_id; // identifier of heat-pump
   uint32_t hp_frequency; // ms between two queries of all registries
+  int8_t hp_query_rerty;  // how many times bzqTherma tries to query register
   int8_t hp_rxPin;       // Pin connected to the TX pin of X10A
   int8_t hp_txPin;       // Pin connected to the RX pin of X10A
   String hp_model;       // Heat pump model
@@ -108,6 +109,14 @@ void listFullNVS(){
   Serial.printf("===== ZAKOŃCZONO SKANOWANIE. Znaleziono wpisów: %d =====\n\n", count);
 }
 
+bool containsReg(std::vector<uint8_t> regVector, uint8_t value){
+  for (int i = 0; i < regVector.size(); i++) {
+    if (regVector[i] == value)
+      return true;
+  }
+  return false;
+}
+
 void fillAdditionalInfo(ESP32Config x_cfg){
   JsonDocument doc;
   DeserializationError error;
@@ -162,6 +171,8 @@ void fillAdditionalInfo(ESP32Config x_cfg){
 
   hp_registers.clear();
   hp_registers.reserve(x_cfg.hp_keys.size());
+  registryIDs.clear();
+  registryIDs.reserve(x_cfg.hp_keys.size());
   //hp_registers.reserve(hp_keys_len / sizeof(uint32_t));
   
   boolean foundRegister;
@@ -175,6 +186,8 @@ void fillAdditionalInfo(ESP32Config x_cfg){
     r.offset = (key >> 16) & 0xFF;
     r.convid = (key >> 4) & 0x3FF;
     r.size = (key & 0xF);
+    if (!containsReg(registryIDs, r.registerID))
+      registryIDs.push_back(r.registerID);
 
     // find respective register definition 
     foundRegister = false;
@@ -258,6 +271,7 @@ void loadConfig() {
 
   cfg.hp_device_id = prefs.getString("hp_device_id", "New heat pump");
   cfg.hp_frequency = prefs.getInt("hp_frequency", 60);
+  cfg.hp_query_rerty = prefs.getInt("hp_qry_rerty", 1);
   cfg.hp_model = prefs.getString("hp_model", "");
   cfg.hp_rxPin = prefs.getInt("hp_rxPin");
   cfg.hp_txPin = prefs.getInt("hp_txPin");
@@ -277,6 +291,9 @@ void loadConfig() {
   }
   //strRegister* reg = new strRegister[hp_keys_len / sizeof(uint32_t)]; // Allocate memory for the strRegister array
   
+  fillAdditionalInfo(cfg);
+  
+  /*
   JsonDocument doc;
   DeserializationError error;
   // load JSON file with models of pumps to get pump ID and pump protocol
@@ -284,7 +301,7 @@ void loadConfig() {
     Serial.println("[loadConfig]: LittleFS mount failed");
     return;
   }
-
+  
   File jsonFile = LittleFS.open("/hp/models.json", "r");
   if (!jsonFile){
     Serial.printf("[loadConfig]: can't open JSON file with pumps models\n");
@@ -297,9 +314,6 @@ void loadConfig() {
     return; 
   }
 
-  fillAdditionalInfo(cfg);
-  
-  /*
   JsonArray array = doc["models"];
   boolean foundPump = false;
   for (JsonObject pump : array) {
@@ -436,6 +450,7 @@ void saveConfig() {
   
   prefs.putString("hp_device_id", cfg.hp_device_id);
   prefs.putInt("hp_frequency", cfg.hp_frequency);
+  prefs.putInt("hp_qry_rerty", cfg.hp_query_rerty);
   prefs.putInt("hp_rxPin", cfg.hp_rxPin);
   prefs.putInt("hp_txPin", cfg.hp_txPin);
   prefs.putString("hp_model", cfg.hp_model);
@@ -518,6 +533,7 @@ void restoreLKGconfig() {
   
   prefs.putString("hp_device_id", cfg_LKG.hp_device_id);
   prefs.putInt("hp_frequency", cfg_LKG.hp_frequency);
+  prefs.putInt("hp_qry_rerty", cfg_LKG.hp_query_rerty);
   prefs.putInt("hp_rxPin", cfg_LKG.hp_rxPin);
   prefs.putInt("hp_txPin", cfg_LKG.hp_txPin);
   prefs.putString("hp_model", cfg_LKG.hp_model);
@@ -567,6 +583,7 @@ JsonDocument configToJson(const ESP32Config& c, const char* type = "current", bo
   JsonObject hp = o["hp"].to<JsonObject>();
   hp["device_id"] = c.hp_device_id;
   hp["frequency"] = c.hp_frequency;
+  hp["qry_rerty"] = c.hp_query_rerty;
   hp["rx_pin"]    = c.hp_rxPin;
   hp["tx_pin"]    = c.hp_txPin;
   hp["model"]     = c.hp_model;
@@ -624,6 +641,7 @@ void configPrint(ESP32Config x_cfg){
   // Heat Pump
   Serial.printf("hp_device_id:\t%s\n", x_cfg.hp_device_id.c_str()); // identifier of heat-pump
   Serial.printf("hp_frequency:\t%d\n", x_cfg.hp_frequency); // ms between two queries of all registries
+  Serial.printf("hp_qry_rerty:\t%d\n", x_cfg.hp_query_rerty);
   Serial.printf("hp_rxPin:\t%d\n", x_cfg.hp_rxPin);       // Pin connected to the TX pin of X10A
   Serial.printf("hp_txPin:\t%d\n", x_cfg.hp_txPin);       // Pin connected to the RX pin of X10A
   Serial.printf("hp_model:\t%s\n", x_cfg.hp_model.c_str());       // Heat pump model
@@ -632,8 +650,6 @@ void configPrint(ESP32Config x_cfg){
   // std::vector<uint32_t> hp_keys;
   for (uint32_t k : x_cfg.hp_keys)
     Serial.printf("\thp_key:%lu\n", k);
-
-
 
 }
 

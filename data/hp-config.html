@@ -18,6 +18,7 @@
   <label>Rx pin: <input type="number" id="rxPin" name="rxPin"> </label>
   <label>Tx pin: <input type="number" id="txPin" name="txPin"> </label>
   <label>Frequeancy of read [s]: <input type="number" id="frequency" name="frequency"> </label>
+  <label>Query retry: <input type="number" id="qry_retry" name="qry_retry"> </label>
 </section>
 
 <!-- Step 1: model -->
@@ -79,12 +80,12 @@ let savedParams = {};                 // pin and frequency values as stored on t
 function readParams() {
   const num = id => { const v = $(id).value.trim(); return v === '' ? null : parseInt(v, 10); };
   const str = id => $(id).value.trim();
-  return { hp_device_id: str('hp_id'), rxPin: num('rxPin'), txPin: num('txPin'), frequency: num('frequency') };
+  return { hp_device_id: str('hp_id'), rxPin: num('rxPin'), txPin: num('txPin'), frequency: num('frequency'), qry_retry: num('qry_retry') };
 }
 
 function paramsDirty() {
   const p = readParams();
-  return p.hp_device_id !== savedParams.hp_device_id || p.rxPin !== savedParams.rxPin || p.txPin !== savedParams.txPin || p.frequency !== savedParams.frequency;
+  return p.hp_device_id !== savedParams.hp_device_id || p.rxPin !== savedParams.rxPin || p.txPin !== savedParams.txPin || p.frequency !== savedParams.frequency || p.qry_retry !== savedParams.qry_retry;
 }
 
 function paramsError(p) {
@@ -92,6 +93,7 @@ function paramsError(p) {
   if (!pin(p.rxPin) || !pin(p.txPin)) return 'Rx and Tx pin must be GPIO numbers 0-39.';
   if (p.rxPin === p.txPin) return 'Rx and Tx pin must be different.';
   if (!Number.isInteger(p.frequency) || p.frequency < 1) return 'Frequency must be a whole number of seconds, 1 or more.';
+  if (!Number.isInteger(p.qry_retry) || p.qry_retry < 1) return 'Number of query retry must be a whole number of seconds, 1 or more.';
   return '';
 }
 
@@ -135,6 +137,7 @@ async function init() {
   $('rxPin').value      = current.rxPin      ?? '';
   $('txPin').value      = current.txPin      ?? '';
   $('frequency').value  = current.frequency  ?? '';
+  $('qry_retry').value  = current.qry_retry  ?? '';
   savedParams = readParams();
 
   setStatus(models.length + ' heat pump models, ' + entries.length + ' values in the catalog.');
@@ -371,7 +374,7 @@ function updateButtons() {
   $('saveMsg').textContent = '';
 }
 
-['hp_id', 'rxPin', 'txPin', 'frequency'].forEach(id => $(id).addEventListener('input', updateButtons));
+['hp_id', 'rxPin', 'txPin', 'frequency', 'qry_retry'].forEach(id => $(id).addEventListener('input', updateButtons));
 
 $('saveBtn').onclick = async () => {
   const p = readParams();
@@ -394,6 +397,7 @@ $('saveBtn').onclick = async () => {
         rxPin: p.rxPin,
         txPin: p.txPin,
         frequency: p.frequency,
+        qry_retry: p.qry_retry,
         items
       })
     });

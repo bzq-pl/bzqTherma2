@@ -6,6 +6,10 @@ HardwareSerial hpSerial(1);
 
 #define SER_TIMEOUT 300000 //leave 300ms for the machine to answer
 
+SemaphoreHandle_t hpSerialMutex = xSemaphoreCreateRecursiveMutex();
+void hpSerialLock() { xSemaphoreTakeRecursive(hpSerialMutex, portMAX_DELAY); }
+void hpSerialUnlock() { xSemaphoreGiveRecursive(hpSerialMutex); }
+
 unsigned char getCRC(unsigned char *src, int len)
 {
   unsigned char b = 0;
@@ -49,7 +53,16 @@ int get_reply_len(char regID, char protocol='I')
   }
 }
 
-bool queryRegistry(char regID, unsigned char *buffer, char protocol='I')
+bool queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol='I');
+
+bool queryRegistry(char regID, unsigned char *buffer, char protocol='I'){
+  hpSerialLock();
+  bool ok = queryRegistryUnLocked(regID, buffer, protocol);
+  hpSerialUnlock();
+  return ok;
+}
+
+bool queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
 {
 
   Serial.printf("QueringRegister: %s\n", buffer);

@@ -41,6 +41,7 @@ boolean loadConfig_LKG() {
 
   cfg_LKG.hp_device_id = prefs.getString("hp_device_id", "New heat pump");
   cfg_LKG.hp_frequency = prefs.getInt("hp_frequency", 60);
+  cfg_LKG.hp_query_rerty = prefs.getInt("hp_qry_rerty", 1);
   cfg_LKG.hp_model = prefs.getString("hp_model", "");
   cfg_LKG.hp_rxPin = prefs.getInt("hp_rxPin");
   cfg_LKG.hp_txPin = prefs.getInt("hp_txPin");
@@ -219,6 +220,7 @@ void saveConfig_LKG() {
   
   prefs.putString("hp_device_id", cfg_LKG.hp_device_id);
   prefs.putInt("hp_frequency", cfg_LKG.hp_frequency);
+  prefs.putInt("hp_qry_rerty", cfg_LKG.hp_query_rerty);
   prefs.putInt("hp_rxPin", cfg_LKG.hp_rxPin);
   prefs.putInt("hp_txPin", cfg_LKG.hp_txPin);
   prefs.putString("hp_model", cfg_LKG.hp_model);
@@ -246,6 +248,7 @@ void copy2LKGconfig(){
 
   cfg_LKG.hp_device_id = cfg.hp_device_id;
   cfg_LKG.hp_frequency = cfg.hp_frequency;
+  cfg_LKG.hp_query_rerty = cfg.hp_query_rerty;
   cfg_LKG.hp_rxPin = cfg.hp_rxPin;
   cfg_LKG.hp_txPin = cfg.hp_txPin;
   cfg_LKG.hp_model = cfg.hp_model;
