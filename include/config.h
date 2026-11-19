@@ -225,6 +225,10 @@ void fillAdditionalInfo(ESP32Config x_cfg){
     // Store the strRegister in a list or array as needed. This is just an example and will depend on how you want to manage the strRegister structures.
     // hp_registers.push_back(r);
   } 
+  Serial.printf("[fillAdditionalInfo]: hp registers definition: hp_registers.size() = %d\n", hp_registers.size());
+  for (int i = 0; i < hp_registers.size(); i++){
+    Serial.printf("[fillAdditionalInfo]: %d >> registerID: 0x%02x, offset: %d, convid: %d, size: %d\n", i, hp_registers[i].registerID, hp_registers[i].offset, hp_registers[i].convid, hp_registers[i].size);
+  }
 
 }
 

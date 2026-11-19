@@ -53,16 +53,16 @@ int get_reply_len(char regID, char protocol='I')
   }
 }
 
-bool queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol='I');
+int queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol='I');
 
-bool queryRegistry(char regID, unsigned char *buffer, char protocol='I'){
+int queryRegistry(char regID, unsigned char *buffer, char protocol='I'){
   hpSerialLock();
-  bool ok = queryRegistryUnLocked(regID, buffer, protocol);
+  int x_len = queryRegistryUnLocked(regID, buffer, protocol);
   hpSerialUnlock();
-  return ok;
+  return x_len;
 }
 
-bool queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
+int queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
 {
 
   // Serial.printf("QueringRegister: %s\n", buffer);
@@ -80,7 +80,7 @@ bool queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
     prep[3] = 0;
     queryLength = 3;
   }
-  Serial.printf("Querying register 0x%02x... ", regID);
+  Serial.printf("[queryRegistryUnLocked]:Querying register 0x%02x... ", regID);
   //Sending command to serial
   hpSerial.flush(SERIAL_FLUSH_TX_ONLY); //Prevent possible pending info on the read
   hpSerial.write((uint8_t*) prep, queryLength);
@@ -105,7 +105,7 @@ bool queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
         // HP didn't understand the command
         Serial.printf("Error 0x15 0xEA returned from HP\n");
         delay(500);
-        return false;
+        return -1;
       }
     }
   }
@@ -121,18 +121,18 @@ bool queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
       logBuffer(buffer, len);
     }
     //delay(500);
-    return false;
+    return -1;
   }
   logBuffer(buffer, len);
   if (getCRC(buffer, len - 1) != buffer[len - 1])
   {
     Serial.printf("ERROR: Wrong CRC on register 0x%02x. Calculated 0x%2x but got 0x%2x\nBuffer: ",regID, getCRC(buffer, len - 1), buffer[len - 1]);
     logBuffer(buffer,len);
-    return false;
+    return -1;
   }
   else
   {
     Serial.println(".. CRC OK!");
-    return true;
+    return len;
   }
 }

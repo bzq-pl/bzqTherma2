@@ -6,6 +6,8 @@ const char* MQTTtopicPrefix= "bzqTherma2";
 unsigned long long xLastScreenActivated = 0;
 unsigned long long xLastRegRead = 0;
 
+const unsigned long MIN_FREE_MEM = 4096;
+
 // variables needed for controling if ESP32 is running with stable config or it shoudl revert to Last Known Good
 const int  BOOT_LIMIT      = 3;
 const unsigned long STABLE_MS = 5UL * 60 * 1000;
@@ -32,6 +34,10 @@ When you finish: git add ., git commit -m "...", git push
 #include <PubSubClient.h>
 #include <ArduinoOTA.h>
 #include <ESPping.h>
+#include <LittleFS.h>
+#include <cstdint>
+#include <ctime>
+
 
 #if defined(ARDUINO_M5Stack_Core_Basic_v2_7) || defined(ESP32_With_SD_card)
   #include <M5Unified.h>
@@ -57,14 +63,6 @@ enum LogLevel {
 };
 std::vector<uint8_t> registryIDs;
 
-struct RawSnapshot {
-  uint32_t ts;                    // epoch seconds (or uptime if there is no valid time yet)
-  uint16_t cfgRev;                // configuration revision when it was read
-  std::vector<uint8_t> buffer_data;      // repeated: [regID][len][reply bytes...]
-};
-
-#include <LittleFS.h>
-
 IPAddress apIP;
 
 unsigned long last_ntp_update = 0;
@@ -85,6 +83,7 @@ void bootGuard();
 void bootGuardLoop();
 void addDeviceStatus(JsonObject dst);
 void addDeviceStatus(JsonDocument& doc);
+void hpLoop(void *);
 
 #include "bzq_OTA.h"
 #include "config.h"
@@ -93,8 +92,9 @@ void addDeviceStatus(JsonDocument& doc);
 #include "bzq_mqtt.h"
 #include "comm.h"
 #include "converters.h"
+#include "readings.h"
 
-Converter conertert;
+xConverter converter;
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 10000;
 
 String xDeviceName = DEVICE;
@@ -155,8 +155,8 @@ void setup() {
 
   registerCommonRoutes();
   server.begin();
+  xTaskCreate(hpLoop, "heatpump", 8192, nullptr, 1, nullptr);
 }
-
 
 void loop() {
   int64_t xMicrosAtLoop = esp_timer_get_time();
@@ -195,27 +195,98 @@ void loop() {
   ArduinoOTA.handle();
 }
 
+void generateJsonReadings(JsonArray xArray, ReadingSession session){
+  //JsonArray xReturn;
+  uint8_t   x_registerID;
+  uint8_t   x_offset;
+  uint16_t  x_convid;
+  uint8_t   x_size;
+  String    x_label;
+
+
+  Serial.printf("[generateJsonReadings]: session.registers.size():%d\n", session.registers.size());
+  for (int i = 0; i < session.registers.size(); i++){
+    //session.registers[i].registryID;
+    //session.registers[i].buffer_data;
+    bool already_processed = false;
+    for (int j = 0 ; j < i; j++){
+      if (session.registers[i].registryID == session.registers[j].registryID){
+        already_processed = true;
+        break;
+      }
+    }
+    if (already_processed)    // this session.registers[i].registryID was already processed - no need to decode it. it's already decoded.
+      break;
+    else{           
+                // this is 1st time to ptocess session.registers[i].registryID 
+      Serial.printf("[generateJsonReadings]: start conversion of register: 0x%02x\n", session.registers[i].registryID);
+      converter.n_readRegistryValues(xArray, session.registers[i].buffer_data.data(), cfg.hp_protocol);
+    }
+  }
+}
+
 void hpLoop(void *){
   for(;;){
     unsigned long long xStartLoop = esp_timer_get_time();
+    
+    //if (xStartLoop > (xLastRegRead + cfg.hp_frequency*1000000)){
+      xLastRegRead = xStartLoop;
+      ReadingSession s;
+      s.ts = time(NULL); 
+      for (size_t i = 0; i < registryIDs.size(); i++){
+        unsigned char buff[64] = {0};
+        int tries = 0;
+        Serial.printf("[hpLoop]: Querying register 0x%02x...\n", registryIDs[i]);
+        int n;
+        do {
+          n = queryRegistry(registryIDs[i], buff, cfg.hp_protocol);          // returns the length, or -1
+          if (n <= 0 && tries++ < cfg.hp_query_rerty){
+            Serial.printf("[hpLoop]: Retrying read register 0x%02x...\n", registryIDs[i]);
+            delay(200);
+          }
+        }
+        while (n<=0 && tries++ < cfg.hp_query_rerty);
+        if (n > 0)
+          s.registers.push_back({registryIDs[i], std::vector<uint8_t>(buff, buff + n)});
 
-    for (int i = 0; registryIDs.size(); i++){
-      unsigned char buff[64] = {0};
-      int tries = 0;
-      while (!queryRegistry(registryIDs[i], buff, cfg.hp_protocol) && tries++ < cfg.hp_query_rerty)
-      {
-        Serial.println("Retrying...");
-        delay(200);
+        unsigned char receivedRegistryID = cfg.hp_protocol == 'S' ? buff[0] : buff[1];
+        if (registryIDs[i] == receivedRegistryID) //if replied registerID is coherent with the command
+        {
+            //converter.readRegistryValues(buff, cfg.hp_protocol); //process all values from the register
+            //updateValues(registryIDs[i]);       //add read value to JSON message
+        }
+      //}
+      //if (!s.registers.empty())
+        //addSession(std::move(s));
       }
-      unsigned char receivedRegistryID = cfg.hp_protocol == 'S' ? buff[0] : buff[1];
-      if (registryIDs[i] == receivedRegistryID) //if replied registerID is coherent with the command
-      {
-        //converter.readRegistryValues(buff, cfg.hp_protocol); //process all values from the register
-        //updateValues(registryIDs[i]);       //add read value to JSON message
-      }
+      xReadings.push_back({
+        1763322120,   // ts (placeholder, use your epoch or uptime)
+        1,            // cfgRev (placeholder)
+        {             // registers
+          {0x10, {0x40, 0x10, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xE6, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x35} },
+          {0x20, {0x40, 0x20, 0x13, 0x46, 0x00, 0x98, 0x00, 0xF4, 0x00, 0xEF, 0x00, 0xC2, 0x00, 0x9F, 0x00, 0x70, 0x00, 0x75, 0x00, 0x01, 0x84} },
+          {0x21, {0x40, 0x21, 0x12, 0x00, 0x00, 0x00, 0x00, 0xE6, 0x00, 0x00, 0xC2, 0x00, 0x9F, 0x00, 0x98, 0x00, 0xEF, 0x00, 0x00, 0xBE} },
+          {0x30, {0x40, 0x30, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x81} },
+          {0x60, {0x40, 0x60, 0x13, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x28, 0xC2, 0x01, 0x22, 0x01, 0x00, 0x00, 0x33, 0xC1, 0x01, 0x00, 0xC9} },
+          {0x61, {0x40, 0x61, 0x12, 0x80, 0x00, 0xF8, 0x00, 0x09, 0x01, 0xCA, 0x00, 0xDF, 0x00, 0xC6, 0x01, 0xC3, 0x00, 0x00, 0x00, 0x97} },
+          {0x62, {0x40, 0x62, 0x13, 0x80, 0x00, 0x80, 0x3B, 0x01, 0x2C, 0x01, 0x00, 0x00, 0x00, 0x00, 0x0E, 0x64, 0x00, 0x00, 0x73, 0x00, 0xFC} },
+          {0x63, {0x40, 0x63, 0x13, 0x80, 0x00, 0x01, 0x70, 0x91, 0x14, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9F} }
+        }
+      });
 
-    }
-  
+      //s = xReadings.back();
+
+      JsonDocument doc;
+      JsonArray xReadRegisters = doc["registers"].to<JsonArray>();;
+      generateJsonReadings(xReadRegisters, /*s*/ xReadings.back());
+      std::time_t raw_time = static_cast<std::time_t>(xReadings.back().ts);
+      std::tm* xTimeStamp = localtime(&raw_time);
+      char strTimeStamp[20];
+      strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%d %H:%M:%S", xTimeStamp);
+      doc["timestamp"] = "";
+      addDeviceStatus(doc);
+      serializeJsonPretty(doc, Serial);
+    
     //
     Serial.printf("Done. Waiting %ld ms...", (long)(cfg.hp_frequency - ((esp_timer_get_time() - xStartLoop)/1000000)));
     while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){

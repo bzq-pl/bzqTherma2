@@ -1,22 +1,27 @@
 // convert read registry value to the expected format based on convID
 #include <string.h>
+#include <math.h>
+
 char buff[64];
-class Converter
+class xConverter
 {
 public:
     int RType = 802; // refrigerant for pressure->temp: 801=R410A, 802=R32, 803=R22, 804=R134a
     bool quiet = false; // no conversion trace on Serial (one-off decodes for the web interface)
 
     // Active labels: the values selected for this installation
-    LabelDef *activeLabels = nullptr;
-    size_t activeCount = 0;
+    //LabelDef *activeLabels = nullptr;
+    //size_t activeCount = 0;
 
+/*    
     void setLabels(LabelDef *labels, size_t count)
     {
         activeLabels = labels;
         activeCount = count;
     }
+*/
 
+/*
     void getLabels(char registryID, LabelDef *ret[], int &num)
     {
         num = 0;
@@ -28,7 +33,15 @@ public:
             }
         }
     }
+*/
 
+/*
+     void getLabels_(char registryID, LabelDef *ret[], int &num){
+
+     }
+*/
+
+/*
     // Extract all values from the registry data response
     void readRegistryValues(unsigned char *data, unsigned char protocol)
     {
@@ -42,7 +55,19 @@ public:
             readRegistryValues(data[1], data, 3);
         }
     }
+*/
 
+    // Extract all values from the registry data response
+    int n_readRegistryValues(JsonArray xRreadings, unsigned char *data, unsigned char protocol){
+        if (protocol == 'S'){
+            // Registry ID is first byte
+            return n_readRegistryValues(xRreadings, data[0], data, 1);
+        }
+        else{
+            return n_readRegistryValues(xRreadings, data[1], data, 3);
+        }
+    }
+/*
     void readRegistryValues(char registryID, unsigned char *data, unsigned int offset)
     {
         // Serial.printf("For registry %d, we have these labels:\n", registryID);
@@ -56,6 +81,34 @@ public:
             input += labels[i]->offset + offset;
             convert(labels[i], input);
         }
+    }
+*/    
+    int n_readRegistryValues(JsonArray xReadings, char registryID, unsigned char *data, unsigned int offset)
+    {
+      // Serial.printf("For registry %d, we have these labels:\n", registryID);
+      int num = 0;
+      //LabelDef *labels[128];
+      //getLabels(registryID, labels, num);
+
+      //for (int i = 0; i < num; i++)
+      Serial.printf("[n_readRegistryValues] Start for registryID: 0x%02x, offset: %d; hp_registers.size(): %d\n",registryID, offset, hp_registers.size());
+      for (int i = 0; i < hp_registers.size(); i++){
+
+        if (hp_registers[i].registerID == registryID){
+          Serial.printf("[n_readRegistryValues] i:%d registryID:0x%02x\n", i, registryID);
+          unsigned char *input = data;
+          input += hp_registers[i].offset + offset;
+          n_convert(xReadings,
+                    hp_registers[i].registerID, 
+                    hp_registers[i].offset, 
+                    hp_registers[i].convid, 
+                    hp_registers[i].size, 
+                    hp_registers[i].label.c_str(),
+                    input);
+          num++;
+        }
+      }
+      return num;
     }
 
     double press2tempR410A(double d){
@@ -85,8 +138,7 @@ public:
 			return num + num2 + num3 + num4 + num5 + num6 + num7;
     }
 
-
-
+/*
     void convert(LabelDef *def, unsigned char *data)
     {
         def->asString[0] = {0};
@@ -457,6 +509,417 @@ public:
         if (!quiet)
             Serial.printf("-> %s\n", def->asString);
     }
+*/
+
+void n_convert(JsonArray readings,
+               uint8_t registerID, 
+               uint8_t offset,
+               int16_t convId,
+               uint8_t num,
+               String xLabel,
+               unsigned char *data){
+  Serial.printf("[n_convert] starting conversion for: 0x%02x, offset: %d, convId: %d, num: %d\n", registerID, offset, convId, num);
+  JsonObject obj = readings.add<JsonObject>();
+  if (obj.isNull())
+    return;           // out of memory
+
+  char regStr[5];                           // "0x63" + '\0'
+  snprintf(regStr, sizeof(regStr), "0x%02X", registerID);
+  obj["register"] = regStr;
+  obj["offset"]   = offset;
+  obj["label"]    = xLabel;
+  obj["convid"]   = convId;
+
+  char asString[30] = "";
+  //asString[0] = {0};
+  asString[0] = '\0';
+
+//        int convId = def->convid;
+//        int num = def->dataSize;
+  double dblData = NAN;
+//        if (!quiet)
+//        {
+            Serial.print("Converting from:");
+            for (int i = 0; i < num; i++)
+                Serial.printf(" 0x%02x ", data[i]);
+            Serial.print("\n");
+//        }
+  switch (convId){
+    case 100:
+      strlcat(asString, (char*)data, num);
+      break;
+    case 101:
+      dblData = (double)getSignedValue(data, num, 0);
+      break;
+    case 102:
+      dblData = (double)getSignedValue(data, num, 1);
+      break;
+    case 103:
+      dblData = (double)getSignedValue(data, num, 0) / 256.0;
+      break;
+    case 104:
+      dblData = (double)getSignedValue(data, num, 1) / 256.0;
+      break;
+    case 105:
+      dblData = (double)getSignedValue(data, num, 0) * 0.1;
+      break;
+    case 106:
+      dblData = (double)getSignedValue(data, num, 1) * 0.1;
+      break;
+    case 107:
+      dblData = (double)getSignedValue(data, num, 0) * 0.1;
+      if (dblData == -3276.8){
+        strcat(asString, "---");
+        break;
+      }
+      break;
+    case 108:
+      dblData = (double)getSignedValue(data, num, 1) * 0.1;
+      if (dblData == -3276.8){
+        strcat(asString, "---");
+        break;
+      }
+      break;
+    case 109:
+      dblData = (double)getSignedValue(data, num, 0) / 256.0 * 2.0;
+      break;
+    case 110:
+      dblData = (double)getSignedValue(data, num, 1) / 256.0 * 2.0;
+      break;
+    case 111:
+      dblData = (double)getSignedValue(data, num, 1) * 0.5;
+      break;
+    case 112:
+      dblData = (double)(getSignedValue(data, num, 1) - 64) * 0.5;
+      break;
+    case 113:
+      dblData = (double)getSignedValue(data, num, 1) * 0.25;
+      break;
+    case 114:{
+      if (data[0] == 0 && data[1] == 128){
+        strcat(asString, "---");
+        break;
+      }
+      unsigned short num2 = (unsigned short)((int)data[1] * 256);
+      num2 |= (unsigned short)data[0];
+      if ((data[1] & 128) != 0)
+        num2 = ~(num2 - 1);
+      dblData = (double)((num2 & 65280) / 256);
+      dblData += (double)(num2 & 255) / 256.0;
+      dblData *= 10.0;
+      if ((data[1] & 128) != 0)
+        dblData *= -1.0;
+      break;
+    }
+    case 115:
+      dblData = (double)getSignedValue(data, num, 0) / 2560.0;
+      break;
+    case 116:
+      dblData = (double)getSignedValue(data, num, 1) / 2560.0;
+      break;
+    case 117:
+      dblData = (double)getSignedValue(data, num, 0) * 0.01;
+      break;
+    case 118:
+      dblData = (double)getSignedValue(data, num, 1) * 0.01;
+      break;
+    case 119:{
+      if (data[0] == 0 && data[1] == 128){
+        strcat(asString, "---");
+        break;
+      }
+      // Signed (#543): read as unsigned, a heat exchanger at -6° showed 250°
+      dblData = (double)getSignedValue(data, num, 0) / 256.0;
+      break;
+    }
+    case 151:
+            dblData = (double)getUnsignedValue(data, num, 0);
+            break;
+        case 152:
+            dblData = (double)getUnsignedValue(data, num, 1);
+            break;
+        case 153:
+            dblData = (double)getUnsignedValue(data, num, 0) / 256.0;
+            break;
+        case 154:
+            dblData = (double)getUnsignedValue(data, num, 1) / 256.0;
+            break;
+        case 155:
+            dblData = (double)getUnsignedValue(data, num, 0) * 0.1;
+            break;
+        case 156:
+            dblData = (double)getUnsignedValue(data, num, 1) * 0.1;
+            break;
+        case 157:
+            dblData = (double)getUnsignedValue(data, num, 0) / 256.0 * 2.0;
+            break;
+        case 158:
+            dblData = (double)getUnsignedValue(data, num, 1) / 256.0 * 2.0;
+            break;
+        case 161:
+            dblData = (double)getUnsignedValue(data, num, 1) * 0.5;
+            break;
+        case 162:
+            dblData = (double)(getUnsignedValue(data, num, 1) - 64) * 0.5;
+            break;
+        case 163:
+            dblData = (double)getUnsignedValue(data, num, 1) * 0.25;
+            break;
+        case 164:
+            dblData = (double)getUnsignedValue(data, num, 1) * 5;
+            break;
+        case 165:
+            dblData = (double)(getUnsignedValue(data, num, 0) & 16383);
+            break;
+        case 200:
+            convertTable200(data, asString);
+            //return;
+            break;
+        case 203:
+            convertTable203(data, asString);
+            //return;
+            break;
+        case 204:
+            convertTable204(data, asString);
+            //return;
+            break;
+        case 211:
+            if (data == 0)
+            {
+                strcat(asString, "OFF");
+                //return;
+                break;
+            }
+            else
+            {
+                dblData = (uint)(double)data[0];
+                break;
+            }
+
+        case 213:
+        {
+            // O/U MPU / software ID nibble: 10-15 -> A-F, else decimal
+            int v = data[0];
+            if (v >= 10 && v <= 15)
+                sprintf(asString, "%c", 'A' + (v - 10));
+            else
+                sprintf(asString, "%d", v);
+            //return;
+            break;
+        }
+
+        case 214:
+        {
+            // EEPROM revision code: 0 -> blank, 1-24 -> A-X, else decimal
+            int v = data[0];
+            if (v == 0)
+                strcat(asString, " ");
+            else if (v >= 1 && v <= 24)
+                sprintf(asString, "%c", 'A' + (v - 1));
+            else
+                sprintf(asString, "%d", v);
+            //return;
+            break;
+        }
+
+        case 215:
+        case 216:
+        {
+          int num = data[0] >> 4;
+          int num2 = (int)(data[0] & 15);
+          sprintf(asString,"{0:%d}{1:%d}", num, num2);
+          //return;
+          break;
+        }
+
+        case 201:
+        case 217:
+            convertTable217(data, asString);
+            //return;
+            break;
+        case 300:
+        case 301:
+        case 302:
+        case 303:
+        case 304:
+        case 305:
+        case 306:
+        case 307:
+            convertTable300(data, convId, asString);
+            //return;
+            break;
+        case 312:
+            dblData = convertTable312(data);
+            break;
+        case 315:
+            convertTable315(data, asString);
+            //return;
+            break;
+        case 316:
+            convertTable316(data, asString);
+            //return;
+            break;
+
+        // pressure to temp
+        case 401:
+            dblData = (double)getSignedValue(data, num, 0);
+            dblData = convertPress2Temp(dblData);
+            break;
+        case 402:
+            dblData = (double)getSignedValue(data, num, 1);
+            dblData = convertPress2Temp(dblData);
+            break;
+        case 403:
+            dblData = (double)getSignedValue(data, num, 0) / 256.0;
+            dblData = convertPress2Temp(dblData);
+            break;
+        case 404:
+            dblData = (double)getSignedValue(data, num, 1) / 256.0;
+            dblData = convertPress2Temp(dblData);
+            break;
+        case 405:
+            dblData = (double)getSignedValue(data, num, 0) * 0.1;
+            dblData = convertPress2Temp(dblData);
+            break;
+        case 406:
+            dblData = (double)getSignedValue(data, num, 1) * 0.1;
+            dblData = convertPress2Temp(dblData);
+            break;
+
+        case 212:
+        {
+            // capacity code -> printed value
+            int v = data[0];
+            switch (v) {
+            case 0:   strcat(asString, "---"); break;
+            case 251: strcat(asString, "280"); break;
+            case 252: strcat(asString, "290"); break;
+            case 253: strcat(asString, "300"); break;
+            case 254: strcat(asString, "310"); break;
+            case 255: strcat(asString, "320"); break;
+            default:  sprintf(asString, "%d", v);
+            }
+            //return;
+            break;
+        }
+
+        case 218:
+            convertTable218(getUnsignedValue(data, num, 1), asString);
+            //return;
+            break;
+        case 313:
+            convertTable313(data, asString);
+            //return;
+            break;
+        case 219:
+        {
+            // capacity (kW class) code lookup
+            int v = data[0];
+            switch (v) {
+            case 0: case 50: case 63: strcat(asString, "---"); break;
+            case 17:  strcat(asString, "15");  break;
+            case 22:  strcat(asString, "20");  break;
+            case 28:  strcat(asString, "25");  break;
+            case 36:  strcat(asString, "32");  break;
+            case 45:  strcat(asString, "40");  break;
+            case 56:  strcat(asString, "50");  break;
+            case 71:  strcat(asString, "63");  break;
+            case 80:  strcat(asString, "71");  break;
+            case 90:  strcat(asString, "80");  break;
+            case 112: strcat(asString, "100"); break;
+            case 125: strcat(asString, "112"); break;
+            case 140: strcat(asString, "125"); break;
+            case 160: strcat(asString, "140"); break;
+            case 180: strcat(asString, "160"); break;
+            case 224: strcat(asString, "200"); break;
+            case 251: strcat(asString, "250"); break;
+            case 252: strcat(asString, "290"); break;
+            case 253: strcat(asString, "300"); break;
+            case 254: strcat(asString, "310"); break;
+            case 255: strcat(asString, "320"); break;
+            default:  sprintf(asString, "%d", v);
+            }
+            //return;
+            break;
+        }
+
+        case 310:
+            dblData = (double)((data[0] & 0x70) >> 4); // bits 4-6
+            break;
+        case 311:
+            dblData = (double)(data[0] & 0x07);        // low 3 bits
+            break;
+
+        case 314:
+        {
+            // 2-byte model code -> 3-char string via Conv51 table
+            static const char conv51[32] = {
+                '-','1','2','3','4','5','6','7','8','9','A','C','E','F','*','H',
+                'J','E','L','U','*','P','P','P','U','2','A','E','F','*','*','*'};
+            if (num < 2){
+              strcat(asString, "---");
+              //return;
+              break;
+            }
+            unsigned int val = ((unsigned int)data[1] << 8) | data[0];
+            int i2 = (val >> 11) & 0x1F;
+            int i3 = (val >> 6) & 0x1F;
+            int i4 = val & 0x3F;
+            char s[4];
+            s[0] = conv51[i2];
+            s[1] = conv51[i3];
+            s[2] = (i4 > 32) ? conv51[0] : ((i4 < 32) ? conv51[i4] : '?');
+            s[3] = 0;
+            strcat(asString, s);
+            //return;
+            break;
+        }
+
+        // refrigerant type: sets RType (used by convertPress2Temp) and prints the gas
+        case 800:
+            RType = 800; strcat(asString, "---");
+            //return;
+            break;
+        case 801:
+            RType = 801; strcat(asString, "R410A");
+            //return;
+            break;
+        case 802:
+            RType = 802; strcat(asString, "R32");
+            //return;
+            break;
+        case 803:
+            RType = 803; strcat(asString, "R22");
+            //return;
+            break;
+        case 804:
+            RType = 804; strcat(asString, "R134a");
+            //return;
+            break;
+
+        // enum-state convs not present; the def label
+        // enumerates the integer states, so expose the raw value
+        case 317:
+        case 323:
+        case 336:
+            dblData = (double)data[0];
+            break;
+
+        default:
+            // conversion is not available
+            sprintf(asString, "Conv %d not avail.", convId);
+            //return;
+            break;
+        }
+        if (dblData != dblData) // this menas the same as dblData == NAN or isnan(dblData)
+          obj["value"] = asString;
+        else
+          obj["value"] = dblData;
+        //if (!quiet)
+          Serial.printf("[n_convert]:");
+          serializeJson(obj, Serial);
+          Serial.printf("\n");
+    }
 
 private:
     void convertTable300(unsigned char *data, int tableID, char *ret)
@@ -476,9 +939,8 @@ private:
         return;
     }
 
-    void convertTable203(unsigned char *data, char *ret)
-    {
-        switch (data[0])
+    void convertTable203(unsigned char *data, char *ret){
+      switch (data[0])
         {
         case 0:
             strcat(ret, "Normal");
@@ -498,15 +960,14 @@ private:
         }
     }
 
-    void convertTable204(unsigned char *data, char *ret)
-    {
-        char array[] = " ACEHFJLPU987654";
-        char array2[] = "0123456789AHCJEF";
-        int num = data[0] >> 4 & 15;
-        int num2 = (int)(data[0] & 15);
-        ret[0] = array[num];
-        ret[1] = array2[num2];
-        ret[2] = 0;
+    void convertTable204(unsigned char *data, char *ret){
+      char array[] = " ACEHFJLPU987654";
+      char array2[] = "0123456789AHCJEF";
+      int num = data[0] >> 4 & 15;
+      int num2 = (int)(data[0] & 15);
+      ret[0] = array[num];
+      ret[1] = array2[num2];
+      ret[2] = 0;
     }
 
     double convertTable312(unsigned char *data)
@@ -643,7 +1104,7 @@ private:
             "Mode switch (heat to cool)",
             "Rotation control",
             "4 way valve initial control"};
-        snprintf(ret, sizeof(LabelDef::asString), "%s", v < sizeof(r218) / sizeof(r218[0]) ? r218[v] : "???");
+        snprintf(ret, 30, "%s", v < sizeof(r218) / sizeof(r218[0]) ? r218[v] : "???");
     }
 
     // Indoor unit operation mode, high nibble
@@ -651,7 +1112,7 @@ private:
     {
         static const char *const r313[] = {"Fan Only", "Heating", "Cooling", "Auto", "Ventilation", "Auto Heat", "Auto Cool", "Dry", "Aux."};
         unsigned v = data[0] >> 4;
-        snprintf(ret, sizeof(LabelDef::asString), "%s", v < 8 ? r313[v] : "Aux.");
+        snprintf(ret, 30, "%s", v < 8 ? r313[v] : "Aux.");
     }
 
     unsigned short getUnsignedValue(unsigned char *data, int dataSize, int cnvflg)
