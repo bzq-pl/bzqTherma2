@@ -633,293 +633,245 @@ void n_convert(JsonArray readings,
       break;
     }
     case 151:
-            dblData = (double)getUnsignedValue(data, num, 0);
-            break;
-        case 152:
-            dblData = (double)getUnsignedValue(data, num, 1);
-            break;
-        case 153:
-            dblData = (double)getUnsignedValue(data, num, 0) / 256.0;
-            break;
-        case 154:
-            dblData = (double)getUnsignedValue(data, num, 1) / 256.0;
-            break;
-        case 155:
-            dblData = (double)getUnsignedValue(data, num, 0) * 0.1;
-            break;
-        case 156:
-            dblData = (double)getUnsignedValue(data, num, 1) * 0.1;
-            break;
-        case 157:
-            dblData = (double)getUnsignedValue(data, num, 0) / 256.0 * 2.0;
-            break;
-        case 158:
-            dblData = (double)getUnsignedValue(data, num, 1) / 256.0 * 2.0;
-            break;
-        case 161:
-            dblData = (double)getUnsignedValue(data, num, 1) * 0.5;
-            break;
-        case 162:
-            dblData = (double)(getUnsignedValue(data, num, 1) - 64) * 0.5;
-            break;
-        case 163:
-            dblData = (double)getUnsignedValue(data, num, 1) * 0.25;
-            break;
-        case 164:
-            dblData = (double)getUnsignedValue(data, num, 1) * 5;
-            break;
-        case 165:
-            dblData = (double)(getUnsignedValue(data, num, 0) & 16383);
-            break;
-        case 200:
-            convertTable200(data, asString);
-            //return;
-            break;
-        case 203:
-            convertTable203(data, asString);
-            //return;
-            break;
-        case 204:
-            convertTable204(data, asString);
-            //return;
-            break;
-        case 211:
-            if (data == 0)
-            {
-                strcat(asString, "OFF");
-                //return;
-                break;
-            }
-            else
-            {
-                dblData = (uint)(double)data[0];
-                break;
-            }
-
-        case 213:
-        {
-            // O/U MPU / software ID nibble: 10-15 -> A-F, else decimal
-            int v = data[0];
-            if (v >= 10 && v <= 15)
-                sprintf(asString, "%c", 'A' + (v - 10));
-            else
-                sprintf(asString, "%d", v);
-            //return;
-            break;
-        }
-
-        case 214:
-        {
-            // EEPROM revision code: 0 -> blank, 1-24 -> A-X, else decimal
-            int v = data[0];
-            if (v == 0)
-                strcat(asString, " ");
-            else if (v >= 1 && v <= 24)
-                sprintf(asString, "%c", 'A' + (v - 1));
-            else
-                sprintf(asString, "%d", v);
-            //return;
-            break;
-        }
-
-        case 215:
-        case 216:
-        {
-          int num = data[0] >> 4;
-          int num2 = (int)(data[0] & 15);
-          sprintf(asString,"{0:%d}{1:%d}", num, num2);
-          //return;
-          break;
-        }
-
-        case 201:
-        case 217:
-            convertTable217(data, asString);
-            //return;
-            break;
-        case 300:
-        case 301:
-        case 302:
-        case 303:
-        case 304:
-        case 305:
-        case 306:
-        case 307:
-            convertTable300(data, convId, asString);
-            //return;
-            break;
-        case 312:
-            dblData = convertTable312(data);
-            break;
-        case 315:
-            convertTable315(data, asString);
-            //return;
-            break;
-        case 316:
-            convertTable316(data, asString);
-            //return;
-            break;
-
-        // pressure to temp
-        case 401:
-            dblData = (double)getSignedValue(data, num, 0);
-            dblData = convertPress2Temp(dblData);
-            break;
-        case 402:
-            dblData = (double)getSignedValue(data, num, 1);
-            dblData = convertPress2Temp(dblData);
-            break;
-        case 403:
-            dblData = (double)getSignedValue(data, num, 0) / 256.0;
-            dblData = convertPress2Temp(dblData);
-            break;
-        case 404:
-            dblData = (double)getSignedValue(data, num, 1) / 256.0;
-            dblData = convertPress2Temp(dblData);
-            break;
-        case 405:
-            dblData = (double)getSignedValue(data, num, 0) * 0.1;
-            dblData = convertPress2Temp(dblData);
-            break;
-        case 406:
-            dblData = (double)getSignedValue(data, num, 1) * 0.1;
-            dblData = convertPress2Temp(dblData);
-            break;
-
-        case 212:
-        {
-            // capacity code -> printed value
-            int v = data[0];
-            switch (v) {
-            case 0:   strcat(asString, "---"); break;
-            case 251: strcat(asString, "280"); break;
-            case 252: strcat(asString, "290"); break;
-            case 253: strcat(asString, "300"); break;
-            case 254: strcat(asString, "310"); break;
-            case 255: strcat(asString, "320"); break;
-            default:  sprintf(asString, "%d", v);
-            }
-            //return;
-            break;
-        }
-
-        case 218:
-            convertTable218(getUnsignedValue(data, num, 1), asString);
-            //return;
-            break;
-        case 313:
-            convertTable313(data, asString);
-            //return;
-            break;
-        case 219:
-        {
-            // capacity (kW class) code lookup
-            int v = data[0];
-            switch (v) {
-            case 0: case 50: case 63: strcat(asString, "---"); break;
-            case 17:  strcat(asString, "15");  break;
-            case 22:  strcat(asString, "20");  break;
-            case 28:  strcat(asString, "25");  break;
-            case 36:  strcat(asString, "32");  break;
-            case 45:  strcat(asString, "40");  break;
-            case 56:  strcat(asString, "50");  break;
-            case 71:  strcat(asString, "63");  break;
-            case 80:  strcat(asString, "71");  break;
-            case 90:  strcat(asString, "80");  break;
-            case 112: strcat(asString, "100"); break;
-            case 125: strcat(asString, "112"); break;
-            case 140: strcat(asString, "125"); break;
-            case 160: strcat(asString, "140"); break;
-            case 180: strcat(asString, "160"); break;
-            case 224: strcat(asString, "200"); break;
-            case 251: strcat(asString, "250"); break;
-            case 252: strcat(asString, "290"); break;
-            case 253: strcat(asString, "300"); break;
-            case 254: strcat(asString, "310"); break;
-            case 255: strcat(asString, "320"); break;
-            default:  sprintf(asString, "%d", v);
-            }
-            //return;
-            break;
-        }
-
-        case 310:
-            dblData = (double)((data[0] & 0x70) >> 4); // bits 4-6
-            break;
-        case 311:
-            dblData = (double)(data[0] & 0x07);        // low 3 bits
-            break;
-
-        case 314:
-        {
-            // 2-byte model code -> 3-char string via Conv51 table
-            static const char conv51[32] = {
-                '-','1','2','3','4','5','6','7','8','9','A','C','E','F','*','H',
-                'J','E','L','U','*','P','P','P','U','2','A','E','F','*','*','*'};
-            if (num < 2){
-              strcat(asString, "---");
-              //return;
-              break;
-            }
-            unsigned int val = ((unsigned int)data[1] << 8) | data[0];
-            int i2 = (val >> 11) & 0x1F;
-            int i3 = (val >> 6) & 0x1F;
-            int i4 = val & 0x3F;
-            char s[4];
-            s[0] = conv51[i2];
-            s[1] = conv51[i3];
-            s[2] = (i4 > 32) ? conv51[0] : ((i4 < 32) ? conv51[i4] : '?');
-            s[3] = 0;
-            strcat(asString, s);
-            //return;
-            break;
-        }
-
-        // refrigerant type: sets RType (used by convertPress2Temp) and prints the gas
-        case 800:
-            RType = 800; strcat(asString, "---");
-            //return;
-            break;
-        case 801:
-            RType = 801; strcat(asString, "R410A");
-            //return;
-            break;
-        case 802:
-            RType = 802; strcat(asString, "R32");
-            //return;
-            break;
-        case 803:
-            RType = 803; strcat(asString, "R22");
-            //return;
-            break;
-        case 804:
-            RType = 804; strcat(asString, "R134a");
-            //return;
-            break;
-
-        // enum-state convs not present; the def label
-        // enumerates the integer states, so expose the raw value
-        case 317:
-        case 323:
-        case 336:
-            dblData = (double)data[0];
-            break;
-
-        default:
-            // conversion is not available
-            sprintf(asString, "Conv %d not avail.", convId);
-            //return;
-            break;
-        }
-        if (dblData != dblData) // this menas the same as dblData == NAN or isnan(dblData)
-          obj["value"] = asString;
-        else
-          obj["value"] = dblData;
-        //if (!quiet)
-          Serial.printf("[n_convert]:");
-          serializeJson(obj, Serial);
-          Serial.printf("\n");
+      dblData = (double)getUnsignedValue(data, num, 0);
+      break;
+    case 152:
+      dblData = (double)getUnsignedValue(data, num, 1);
+      break;
+    case 153:
+      dblData = (double)getUnsignedValue(data, num, 0) / 256.0;
+      break;
+    case 154:
+      dblData = (double)getUnsignedValue(data, num, 1) / 256.0;
+      break;
+    case 155:
+      dblData = (double)getUnsignedValue(data, num, 0) * 0.1;
+      break;
+    case 156:
+      dblData = (double)getUnsignedValue(data, num, 1) * 0.1;
+      break;
+    case 157:
+      dblData = (double)getUnsignedValue(data, num, 0) / 256.0 * 2.0;
+      break;
+    case 158:
+      dblData = (double)getUnsignedValue(data, num, 1) / 256.0 * 2.0;
+      break;
+    case 161:
+      dblData = (double)getUnsignedValue(data, num, 1) * 0.5;
+      break;
+    case 162:
+      dblData = (double)(getUnsignedValue(data, num, 1) - 64) * 0.5;
+      break;
+    case 163:
+      dblData = (double)getUnsignedValue(data, num, 1) * 0.25;
+      break;
+    case 164:
+      dblData = (double)getUnsignedValue(data, num, 1) * 5;
+      break;
+    case 165:
+      dblData = (double)(getUnsignedValue(data, num, 0) & 16383);
+      break;
+    case 200:
+      convertTable200(data, asString);
+      break;
+    case 203:
+      convertTable203(data, asString);
+      break;
+    case 204:
+      convertTable204(data, asString);
+      break;
+    case 211:
+      if (data == 0){
+        strcat(asString, "OFF");
+        break;
+      }
+      else{
+        dblData = (uint)(double)data[0];
+        break;
+      }
+    case 212:{
+      // capacity code -> printed value
+      int v = data[0];
+      switch (v) {
+        case 0:   strcat(asString, "---"); break;
+        case 251: strcat(asString, "280"); break;
+        case 252: strcat(asString, "290"); break;
+        case 253: strcat(asString, "300"); break;
+        case 254: strcat(asString, "310"); break;
+        case 255: strcat(asString, "320"); break;
+        default:  sprintf(asString, "%d", v);
+      }
+      break;
     }
+    case 213:{
+      // O/U MPU / software ID nibble: 10-15 -> A-F, else decimal
+      int v = data[0];
+      if (v >= 10 && v <= 15)
+        sprintf(asString, "%c", 'A' + (v - 10));
+      else
+        sprintf(asString, "%d", v);
+      break;
+    }
+    case 214:{
+      // EEPROM revision code: 0 -> blank, 1-24 -> A-X, else decimal
+      int v = data[0];
+      if (v == 0)
+        strcat(asString, " ");
+      else if (v >= 1 && v <= 24)
+        sprintf(asString, "%c", 'A' + (v - 1));
+      else
+        sprintf(asString, "%d", v);
+      break;
+    }
+    case 215:
+    case 216:{
+      int num = data[0] >> 4;
+      int num2 = (int)(data[0] & 15);
+      sprintf(asString,"{0:%d}{1:%d}", num, num2);
+      break;
+    }
+    case 201:
+    case 217:
+      convertTable217(data, asString);
+      break;
+    case 218:
+      convertTable218(getUnsignedValue(data, num, 1), asString);
+      break;
+    case 219:{
+      // capacity (kW class) code lookup
+      int v = data[0];
+      switch (v) {
+        case 0: case 50: case 63: strcat(asString, "---"); break;
+        case 17:  strcat(asString, "15");  break;
+        case 22:  strcat(asString, "20");  break;
+        case 28:  strcat(asString, "25");  break;
+        case 36:  strcat(asString, "32");  break;
+        case 45:  strcat(asString, "40");  break;
+        case 56:  strcat(asString, "50");  break;
+        case 71:  strcat(asString, "63");  break;
+        case 80:  strcat(asString, "71");  break;
+        case 90:  strcat(asString, "80");  break;
+        case 112: strcat(asString, "100"); break;
+        case 125: strcat(asString, "112"); break;
+        case 140: strcat(asString, "125"); break;
+        case 160: strcat(asString, "140"); break;
+        case 180: strcat(asString, "160"); break;
+        case 224: strcat(asString, "200"); break;
+        case 251: strcat(asString, "250"); break;
+        case 252: strcat(asString, "290"); break;
+        case 253: strcat(asString, "300"); break;
+        case 254: strcat(asString, "310"); break;
+        case 255: strcat(asString, "320"); break;
+        default:  sprintf(asString, "%d", v);
+      }
+      break;
+    }
+    case 300:
+    case 301:
+    case 302:
+    case 303:
+    case 304:
+    case 305:
+    case 306:
+    case 307:
+      convertTable300(data, convId, asString);
+      break;
+    case 310:
+      dblData = (double)((data[0] & 0x70) >> 4); // bits 4-6
+      break;
+    case 311:
+      dblData = (double)(data[0] & 0x07);        // low 3 bits
+      break;
+    case 312:
+      dblData = convertTable312(data);
+      break;
+    case 313:
+      convertTable313(data, asString);
+      break;
+    case 314:{
+      // 2-byte model code -> 3-char string via Conv51 table
+      static const char conv51[32] = {
+        '-','1','2','3','4','5','6','7','8','9','A','C','E','F','*','H',
+        'J','E','L','U','*','P','P','P','U','2','A','E','F','*','*','*'};
+      if (num < 2){
+        strcat(asString, "---");
+        break;
+      }
+      unsigned int val = ((unsigned int)data[1] << 8) | data[0];
+      int i2 = (val >> 11) & 0x1F;
+      int i3 = (val >> 6) & 0x1F;
+      int i4 = val & 0x3F;
+      char s[4];
+      s[0] = conv51[i2];
+      s[1] = conv51[i3];
+      s[2] = (i4 > 32) ? conv51[0] : ((i4 < 32) ? conv51[i4] : '?');
+      s[3] = 0;
+      strcat(asString, s);
+      break;
+    }
+    case 315:
+      convertTable315(data, asString);
+      break;
+    case 316:
+      convertTable316(data, asString);
+      break;
+    case 317:
+    case 323:
+    case 336:
+      dblData = (double)data[0];
+      break;
+
+    // pressure to temp
+    case 401:
+      dblData = (double)getSignedValue(data, num, 0);
+      dblData = convertPress2Temp(dblData);
+      break;
+    case 402:
+      dblData = (double)getSignedValue(data, num, 1);
+      dblData = convertPress2Temp(dblData);
+      break;
+    case 403:
+      dblData = (double)getSignedValue(data, num, 0) / 256.0;
+      dblData = convertPress2Temp(dblData);
+    break;
+    case 404:
+      dblData = (double)getSignedValue(data, num, 1) / 256.0;
+      dblData = convertPress2Temp(dblData);
+      break;
+    case 405:
+      dblData = (double)getSignedValue(data, num, 0) * 0.1;
+      dblData = convertPress2Temp(dblData);
+      break;
+    case 406:
+      dblData = (double)getSignedValue(data, num, 1) * 0.1;
+      dblData = convertPress2Temp(dblData);
+      break;
+
+    // refrigerant type: sets RType (used by convertPress2Temp) and prints the gas
+    case 800: RType = 800; strcat(asString, "---"); break;
+    case 801: RType = 801; strcat(asString, "R410A"); break;
+    case 802: RType = 802; strcat(asString, "R32"); break;
+    case 803: RType = 803; strcat(asString, "R22"); break;
+    case 804: RType = 804; strcat(asString, "R134a"); break;
+
+    // enum-state convs not present; the def label
+    // enumerates the integer states, so expose the raw value
+
+    default:
+      // conversion is not available
+      sprintf(asString, "Conv %d not avail.", convId);
+      break;
+  }
+  
+  if (dblData != dblData) // this menas the same as dblData == NAN or isnan(dblData)
+    obj["value"] = asString;
+  else
+    obj["value"] = dblData;
+  
+  Serial.printf("[n_convert]:");
+  serializeJson(obj, Serial);
+  Serial.printf("\n");
+}
 
 private:
     void convertTable300(unsigned char *data, int tableID, char *ret)
