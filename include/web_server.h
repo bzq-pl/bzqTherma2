@@ -93,7 +93,7 @@ void handleApiDeviceConfig() {
       xSDcardFreeSpace = "[sd] no card";
     else{
       xSDcardFreeSpace = String((float)((SD.totalBytes() - SD.usedBytes())/1024/1024),1) + "MB out of total " + String((float)(SD.totalBytes()/1024/1024),1) + "MB";
-      Serial.printf("[handleApiDeviceConfig]: total:%lld\nused:%lld\n", SD.totalBytes(), SD.usedBytes());
+      Serial.printf("[handleApiDeviceConfig] total:%lld\nused:%lld\n", SD.totalBytes(), SD.usedBytes());
     }
   #else
 
@@ -113,7 +113,7 @@ void handleApiDeviceConfig() {
   json += "\"sdcard_freespace\":\"" + xSDcardFreeSpace + "\",";
   json += "\"screen_timeout\":" + String(cfg.device_screen_timeout);
   json += "}";
-  Serial.printf("[handleApiDeviceConfig]: json: %s\n", json.c_str());
+  Serial.printf("[handleApiDeviceConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -128,7 +128,7 @@ void handleApiWifiConfig() {
   json += "\"dns1\":\"" + jsonEscape(cfg.wifi_dns1) + "\",";
   json += "\"dns2\":\"" + jsonEscape(cfg.wifi_dns2) + "\"";
   json += "}";
-  Serial.printf("[handleApiWifiConfig]: json: %s\n", json.c_str());
+  Serial.printf("[handleApiWifiConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -145,7 +145,7 @@ void handleApiMQTTConfig() {
   json += "\"topic_pub_config\":\"" + jsonEscape(cfg.mqtt_topic_publ_conf) + "\",";
   json += "\"number_attempts\":" + String(cfg.mqtt_number_attempts);
   json += "}";
-  Serial.printf("[handleApiMQTTConfig]: json: %s\n", json.c_str());
+  Serial.printf("[handleApiMQTTConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -166,7 +166,7 @@ void handleApiHPConfig() {
   }
   json += "]";
   json += "}";
-  Serial.printf("[handleApiHPConfig]: json: %s\n", json.c_str());
+  Serial.printf("[handleApiHPConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -191,11 +191,11 @@ void handleHPDevice() {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
     return;
   }
-  Serial.printf("[handleHPDevice]: json: %s\n", server.arg("plain").c_str());
+  Serial.printf("[handleHPDevice] json: %s\n", server.arg("plain").c_str());
 
   cfg.hp_device_id = doc["hp_device_id"].as<String>();
   cfg.hp_model = doc["model"].as<String>();
-  Serial.printf("[handleHPDevice]: cfg.hp_model: %s\n", cfg.hp_model.c_str());
+  Serial.printf("[handleHPDevice] cfg.hp_model: %s\n", cfg.hp_model.c_str());
   cfg.hp_rxPin = doc["rxPin"];
   cfg.hp_txPin = doc["txPin"];
   cfg.hp_frequency= doc["frequency"];

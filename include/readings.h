@@ -18,7 +18,7 @@ bool addSession(ReadingSession&& s) {
     xReadings.push_back(std::move(s));
     return true;
   }
-  Serial.printf("[addSession]: avialable size of memory balow limit (%ld). New reaging not stored in RAM!\n", MIN_FREE_MEM);
+  Serial.printf("[addSession] avialable size of memory balow limit (%ld). New reaging not stored in RAM!\n", MIN_FREE_MEM);
   return false;
 }
 

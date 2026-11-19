@@ -20,16 +20,16 @@ bool mqttConnect(){
   MQTTclient.setKeepAlive(60);
   MQTTclient.setServer(cfg.mqtt_server.c_str(), cfg.mqtt_port);
 
-  Serial.print("[mqttConnect]: Connecting to MQTT server...\n");
+  Serial.print("[mqttConnect] Connecting to MQTT server...\n");
 
   int i = 0;
   int xPingResult;
 
   while (!MQTTclient.connected())
   {
-    Serial.print("[mqttConnect]: Attempting MQTT connection...\n");
+    Serial.print("[mqttConnect] Attempting MQTT connection...\n");
     xPingResult = Ping.ping(cfg.mqtt_server.c_str());
-    Serial.printf("[mqttConnect]: ping:%s result:%d\n",  cfg.mqtt_server.c_str(), xPingResult);
+    Serial.printf("[mqttConnect] ping:%s result:%d\n",  cfg.mqtt_server.c_str(), xPingResult);
     if (xPingResult == 0)
       return 0;
     addDeviceStatus(x_LWT_payload);
@@ -49,30 +49,30 @@ bool mqttConnect(){
     serializeJson(x_LWT_payload, x_LWT_payload_str);
     
     if (MQTTclient.connect(x_clientId.c_str(), cfg.mqtt_user.c_str(), cfg.mqtt_password.c_str(), cfg.mqtt_topic_lastwill.c_str(), 0, true, x_LWT_payload_str.c_str())){
-      Serial.printf("[mqttConnect]: MQTT connected as client %s\n", x_clientId.c_str());
-      TelnetStream.printf("[mqttConnect]: MQTT connected as client %s\n\r", x_clientId.c_str());
+      Serial.printf("[mqttConnect] MQTT connected as client %s\n", x_clientId.c_str());
+      TelnetStream.printf("[mqttConnect] MQTT connected as client %s\n\r", x_clientId.c_str());
   
       x_LWT_payload["status"] = "Online";
       serializeJson(x_LWT_payload, x_LWT_payload_str);
       MQTTclient.publish(cfg.mqtt_topic_lastwill.c_str(), x_LWT_payload_str.c_str(), true);
       
       // Subscribe
-      Serial.printf("[mqttConnect]: Subscribe for topic: %s\n", cfg.mqtt_topic_subs_power.c_str());
-      Serial.printf("[mqttConnect]: Subscribe for topic: %s\n", cfg.mqtt_topic_subs_config.c_str());
-      TelnetStream.printf("[mqttConnect]: Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_power.c_str());
-      TelnetStream.printf("[mqttConnect]: Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_config.c_str());
+      Serial.printf("[mqttConnect] Subscribe for topic: %s\n", cfg.mqtt_topic_subs_power.c_str());
+      Serial.printf("[mqttConnect] Subscribe for topic: %s\n", cfg.mqtt_topic_subs_config.c_str());
+      TelnetStream.printf("[mqttConnect] Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_power.c_str());
+      TelnetStream.printf("[mqttConnect] Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_config.c_str());
 
       MQTTclient.subscribe(cfg.mqtt_topic_subs_power.c_str());
       MQTTclient.subscribe(cfg.mqtt_topic_subs_config.c_str());
       return 1;
     }
     else{
-      Serial.printf("[mqttConnect]: failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
-      TelnetStream.printf("[mqttConnect]: failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
+      Serial.printf("[mqttConnect] failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
+      TelnetStream.printf("[mqttConnect] failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
       delay(1000);
       if (i++ >= cfg.mqtt_number_attempts) {
-        Serial.printf("[mqttConnect]: Tried 10 times, leaving now not connected to MQTT.\n");
-        TelnetStream.printf("[mqttConnect]: Tried 10 times, leaving now not connected to MQTT.\n");
+        Serial.printf("[mqttConnect] Tried 10 times, leaving now not connected to MQTT.\n");
+        TelnetStream.printf("[mqttConnect] Tried 10 times, leaving now not connected to MQTT.\n");
         return 0;
       }
     }
@@ -83,21 +83,21 @@ bool mqttConnect(){
 }
 
 boolean mqttReconnect(int force_disconnect){
-  Serial.println("[mqttReconnect]: start");
-  TelnetStream.println("[mqttReconnect]: start");
+  Serial.println("[mqttReconnect] start");
+  TelnetStream.println("[mqttReconnect] start");
   if (force_disconnect){
-    Serial.println("[mqttReconnect]: Disconnection forced");
-    TelnetStream.println("[mqttReconnect]: Disconnection forced");
+    Serial.println("[mqttReconnect] Disconnection forced");
+    TelnetStream.println("[mqttReconnect] Disconnection forced");
     MQTTclient.disconnect();
   }
   if (!MQTTclient.connected()){
-    Serial.println("[mqttReconnect]: not connceted - reconnecting ...");
-    TelnetStream.println("[mqttReconnect]: not connceted - reconnecting ...");
+    Serial.println("[mqttReconnect] not connceted - reconnecting ...");
+    TelnetStream.println("[mqttReconnect] not connceted - reconnecting ...");
     return mqttConnect();
   }
   else{
-    Serial.println("[mqttReconnect]: connceted. leaving.");
-    TelnetStream.println("[mqttReconnect]: connceted. leaving.");
+    Serial.println("[mqttReconnect] connceted. leaving.");
+    TelnetStream.println("[mqttReconnect] connceted. leaving.");
     return false;   //nothing to reconnect - mqtt broker disconnected!!!
   }
 }
@@ -114,7 +114,7 @@ boolean mqttPublish(String x_topic, String x_msg){
 
 bool validateJsonAtribute(JsonObjectConst o, const char *atributeName, const char* atributeType, String& err){
   JsonVariantConst v = o[atributeName];
-  //Serial.printf("[validateJsonAtribute]: atributeName:%s atributeType:%s\n", atributeName, atributeType);
+  //Serial.printf("[validateJsonAtribute] atributeName:%s atributeType:%s\n", atributeName, atributeType);
 
   if (v.isNull()){
     err = String(atributeName) + " is missing";
@@ -142,29 +142,29 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
   JsonDocument payload_json;
   String messageTemp;  
 
-  Serial.printf("[mqttCallback]: Message arrived on topic: %s\n", topic);
-  TelnetStream.printf("[mqttCallback]: Message arrived on topic: %s\n\r", topic);
+  Serial.printf("[mqttCallback] Message arrived on topic: %s\n", topic);
+  TelnetStream.printf("[mqttCallback] Message arrived on topic: %s\n\r", topic);
 
   for (int i = 0; i < length; i++)
     messageTemp += (char)payload[i];
 
-  Serial.printf("[mqttCallback]: payload: %s\n", messageTemp.c_str());
-  TelnetStream.printf("[mqttCallback]: payload: %s\n\r", messageTemp.c_str());
+  Serial.printf("[mqttCallback] payload: %s\n", messageTemp.c_str());
+  TelnetStream.printf("[mqttCallback] payload: %s\n\r", messageTemp.c_str());
  
   DeserializationError error = deserializeJson(payload_json, payload, length);
   if (error){
-    Serial.printf("[mqttCallback]: Deserialization failed. Error: %s\n", error.c_str());
-    TelnetStream.printf("[mqttCallback]: Deserialization failed. Error: %s\n\r", error.c_str());
+    Serial.printf("[mqttCallback] Deserialization failed. Error: %s\n", error.c_str());
+    TelnetStream.printf("[mqttCallback] Deserialization failed. Error: %s\n\r", error.c_str());
     return;
   }
-  Serial.printf("[mqttCallback]: Deserialization done :-) !\n");
-  TelnetStream.printf("[mqttCallback]: Deserialization done :-) !\n\r");
+  Serial.printf("[mqttCallback] Deserialization done :-) !\n");
+  TelnetStream.printf("[mqttCallback] Deserialization done :-) !\n\r");
 
   if (strcmp(topic, cfg.mqtt_topic_subs_power.c_str()) == 0){
     // Reboot
     if (payload_json["command"] == "Reboot" /*&& payload_json["device_id"] == cfg.device_id*/){
-      Serial.printf("[mqttCallback]: Rebooting in 5 seconds !\n");
-      TelnetStream.printf("[mqttCallback]: Rebooting in 5 seconds :-) !\n\r");
+      Serial.printf("[mqttCallback] Rebooting in 5 seconds !\n");
+      TelnetStream.printf("[mqttCallback] Rebooting in 5 seconds :-) !\n\r");
       delay(5000);
       esp_restart();
     }  
@@ -185,55 +185,55 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
 
       String jsonParseError = "OK";
       if (!validateJsonAtribute(payload_json.as<JsonObjectConst>(), "device_name", "string", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json.as<JsonObjectConst>(), "device_screen_timeout", "number", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["ntp"].as<JsonObjectConst>(), "tz", "string", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["ntp"].as<JsonObjectConst>(), "server1", "string", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
      if (!validateJsonAtribute(payload_json["ntp"].as<JsonObjectConst>(), "server2", "string", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["mqtt"].as<JsonObjectConst>(), "buf_size", "number", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["mqtt"].as<JsonObjectConst>(), "number_attempts", "number", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "device_id", "string", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "frequency", "number", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "model", "string", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "rx_pin", "number", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "tx_pin", "number", jsonParseError)){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!payload_json["hp"]["registers"].is<JsonArrayConst>()){
-        Serial.printf("[mqttCallback]: Error parsing JSON config message. \"registers\" is not array.\n");
+        Serial.printf("[mqttCallback] Error parsing JSON config message. \"registers\" is not array.\n");
         return;
       };
 
@@ -271,19 +271,19 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
         long size = r["size"]   | -1;
 
         if (reg < 0 || reg > 255){
-          Serial.printf("[mqttCallback]: Error parsing JSON config message. inside \"registers\" is bad reg.\n");
+          Serial.printf("[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad reg.\n");
           break; 
         }
         if (off < 0 || off > 255){
-          Serial.printf("[mqttCallback]: Error parsing JSON config message. inside \"registers\" is bad offset.\n");
+          Serial.printf("[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad offset.\n");
           break;
         }
         if (conv < 0 || conv > 1023){
-          Serial.printf("[mqttCallback]: Error parsing JSON config message. inside \"registers\" is bad conv.\n");
+          Serial.printf("[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad conv.\n");
           break;
         }
         if (size < 1 || size > 15){
-          Serial.printf("[mqttCallback]: Error parsing JSON config message. inside \"registers\" is bad size.\n");
+          Serial.printf("[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad size.\n");
           break;
         }
 

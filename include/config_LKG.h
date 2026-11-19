@@ -46,7 +46,7 @@ boolean loadConfig_LKG() {
   cfg_LKG.hp_rxPin = prefs.getInt("hp_rxPin");
   cfg_LKG.hp_txPin = prefs.getInt("hp_txPin");
   size_t hp_keys_len = prefs.getBytesLength("hp_keys");
-  Serial.printf("[loadConfig_LKG]: hp_keys_len = %d\t #items = %d\n", hp_keys_len, hp_keys_len / sizeof(uint32_t));
+  Serial.printf("[loadConfig_LKG] hp_keys_len = %d\t #items = %d\n", hp_keys_len, hp_keys_len / sizeof(uint32_t));
   //delete[] cfg.hp_keys; // Free previously allocated memory if any
   //cfg.hp_keys = new uint32_t[(hp_keys_len / sizeof(uint32_t))]; // Allocate memory for the keys
   //prefs.getBytes("hp_keys", cfg.hp_keys, hp_keys_len);
@@ -70,19 +70,19 @@ boolean loadConfig_LKG() {
   DeserializationError error;
   // load JSON file with models of pumps to get pump ID and pump protocol
   if (!LittleFS.begin(true)){
-    Serial.println("[loadConfig_LKG]: LittleFS mount failed");
+    Serial.println("[loadConfig_LKG] LittleFS mount failed");
     return false;
   }
 
   jsonFile = LittleFS.open("/hp/models.json", "r");
   if (!jsonFile){
-    Serial.printf("[loadConfig_LKG]: can't open JSON file with pumps models\n");
+    Serial.printf("[loadConfig_LKG] can't open JSON file with pumps models\n");
     return false; 
   }
   error = deserializeJson(doc, jsonFile);
   jsonFile.close();
   if (error){
-    Serial.printf("[loadConfig_LKG]: file with pumps models is not correct JSON file. error: %s\n", error.c_str());
+    Serial.printf("[loadConfig_LKG] file with pumps models is not correct JSON file. error: %s\n", error.c_str());
     return false; 
   }
   array = doc["models"];
@@ -96,21 +96,21 @@ boolean loadConfig_LKG() {
     }
   }
   if (!foundPump){
-    Serial.printf("[loadConfig_LKG]: can't find in file /hp/models.json pump definition for name: %s\n", cfg_LKG.hp_model.c_str());
+    Serial.printf("[loadConfig_LKG] can't find in file /hp/models.json pump definition for name: %s\n", cfg_LKG.hp_model.c_str());
     return false;
   }
-  Serial.printf("[loadConfig_LKG]: Pump ID: %d\tProtocol: %d\n", cfg_LKG.hp_model_id, cfg_LKG.hp_protocol);
+  Serial.printf("[loadConfig_LKG] Pump ID: %d\tProtocol: %d\n", cfg_LKG.hp_model_id, cfg_LKG.hp_protocol);
 
   // load JSON file with configuration to get labels for registers
   jsonFile = LittleFS.open("/hp/catalog.json", "r");
   if (!jsonFile){
-    Serial.printf("[loadConfig_LKG]: can't open JSON file with registers catalog\n");
+    Serial.printf("[loadConfig_LKG] can't open JSON file with registers catalog\n");
     return false; 
   }
   error = deserializeJson(doc, jsonFile);
   jsonFile.close();
   if (error){
-    Serial.printf("[loadConfig_LKG]: file with registers catalog is not correct JSON file. error: %s\n", error.c_str());
+    Serial.printf("[loadConfig_LKG] file with registers catalog is not correct JSON file. error: %s\n", error.c_str());
     return false ; 
   }
   array = doc["entries"];
@@ -120,7 +120,7 @@ boolean loadConfig_LKG() {
 
   for (int i = 0; i < hp_keys_len / sizeof(uint32_t); i++) {
     uint32_t key = cfg_LKG.hp_keys[i];
-    Serial.printf("[loadConfig_LKG]: handling key number %d with value %d\n", i, cfg_LKG.hp_keys[i]);
+    Serial.printf("[loadConfig_LKG] handling key number %d with value %d\n", i, cfg_LKG.hp_keys[i]);
 
     strRegister r{};
     r.registerID = (key >> 24);
@@ -148,15 +148,15 @@ boolean loadConfig_LKG() {
           }
         }
         if (foundModel){ 
-          Serial.printf("[loadConfig_LKG]: for RegID: %d Offset: %d Conv: %d Size: %d Label is: %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
+          Serial.printf("[loadConfig_LKG] for RegID: %d Offset: %d Conv: %d Size: %d Label is: %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
           break;
         }
       }
       // if(!foundModel)
-        // Serial.printf("[loadConfig]: can't find pump model ID %d in file /hp/config.json registers definition for RegID: %d Offset: %d Conv: %d Size: %d\n", cfg.hp_model_id, r.registerID, r.offset, r.convid, r.size);
+        // Serial.printf("[loadConfig] can't find pump model ID %d in file /hp/config.json registers definition for RegID: %d Offset: %d Conv: %d Size: %d\n", cfg.hp_model_id, r.registerID, r.offset, r.convid, r.size);
     }
     if (!foundRegister){
-      Serial.printf("[loadConfig_LKG]: can't find register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
+      Serial.printf("[loadConfig_LKG] can't find register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
       return false;
     }
     
@@ -229,7 +229,7 @@ void saveConfig_LKG() {
     size_t keys_size = cfg_LKG.hp_keys.size() * sizeof(uint32_t);
     size_t saved_size = prefs.putBytes("hp_keys", cfg_LKG.hp_keys.data(), keys_size);
     if (saved_size != keys_size)
-      Serial.printf("[saveConfig_lkg]: Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
+      Serial.printf("[saveConfig_lkg] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
   }
   //prefs.putBytes("hp_keys", cfg.hp_keys, sizeof(cfg.hp_keys)); 
   
@@ -256,6 +256,6 @@ void copy2LKGconfig(){
   if (!cfg.hp_keys.empty()){
     cfg_LKG.hp_keys = cfg.hp_keys;
   }
-  Serial.printf("[copy2LKGconfig]: copy configuration to Last Knowo Good area done.\n");
+  Serial.printf("[copy2LKGconfig] copy configuration to Last Knowo Good area done.\n");
 
 }

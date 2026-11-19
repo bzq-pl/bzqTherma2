@@ -142,7 +142,7 @@ void setup() {
   }
   
   if (!LittleFS.begin(true))
-    Serial.println("[setup]: LittleFS mount failed");
+    Serial.println("[setup] LittleFS mount failed");
   
   /*
   File root = LittleFS.open("/");
@@ -204,7 +204,7 @@ void generateJsonReadings(JsonArray xArray, ReadingSession session){
   String    x_label;
 
 
-  Serial.printf("[generateJsonReadings]: session.registers.size():%d\n", session.registers.size());
+  Serial.printf("[generateJsonReadings] session.registers.size():%d\n", session.registers.size());
   for (int i = 0; i < session.registers.size(); i++){
     //session.registers[i].registryID;
     //session.registers[i].buffer_data;
@@ -219,7 +219,7 @@ void generateJsonReadings(JsonArray xArray, ReadingSession session){
       break;
     else{           
                 // this is 1st time to ptocess session.registers[i].registryID 
-      Serial.printf("[generateJsonReadings]: start conversion of register: 0x%02x\n", session.registers[i].registryID);
+      Serial.printf("[generateJsonReadings] start conversion of register: 0x%02x\n", session.registers[i].registryID);
       converter.n_readRegistryValues(xArray, session.registers[i].buffer_data.data(), cfg.hp_protocol);
     }
   }
@@ -236,12 +236,12 @@ void hpLoop(void *){
       for (size_t i = 0; i < registryIDs.size(); i++){
         unsigned char buff[64] = {0};
         int tries = 0;
-        Serial.printf("[hpLoop]: Querying register 0x%02x...\n", registryIDs[i]);
+        Serial.printf("[hpLoop] Querying register 0x%02x...\n", registryIDs[i]);
         int n;
         do {
           n = queryRegistry(registryIDs[i], buff, cfg.hp_protocol);          // returns the length, or -1
           if (n <= 0 && tries++ < cfg.hp_query_rerty){
-            Serial.printf("[hpLoop]: Retrying read register 0x%02x...\n", registryIDs[i]);
+            Serial.printf("[hpLoop] Retrying read register 0x%02x...\n", registryIDs[i]);
             delay(200);
           }
         }
@@ -283,12 +283,13 @@ void hpLoop(void *){
       std::tm* xTimeStamp = localtime(&raw_time);
       char strTimeStamp[20];
       strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%d %H:%M:%S", xTimeStamp);
-      doc["timestamp"] = "";
+      doc["timestamp"] = strTimeStamp;
       addDeviceStatus(doc);
       serializeJsonPretty(doc, Serial);
+      Serial.println();
     
     //
-    Serial.printf("Done. Waiting %ld ms...", (long)(cfg.hp_frequency - ((esp_timer_get_time() - xStartLoop)/1000000)));
+    Serial.printf("Done. Waiting %ld s...", (long)(cfg.hp_frequency - ((esp_timer_get_time() - xStartLoop)/1000000)));
     while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){
       delay(500);
     }
@@ -308,14 +309,14 @@ String jsonEscape(const String& s) {
 
 // ---------- WiFi connect ----------
 bool connectWiFi() {
-  Serial.println("[connectWiFi]: start");
+  Serial.println("[connectWiFi] start");
   if (cfg.wifi_ssid.length() == 0) return false;
 
-  Serial.println("[connectWiFi]: setup WiFi mode to WIFI_STA");
+  Serial.println("[connectWiFi] setup WiFi mode to WIFI_STA");
   WiFi.mode(WIFI_STA);
 
   if (!cfg.wifi_useDHCP) {
-    Serial.println("[connectWiFi]: configuring custom IP");
+    Serial.println("[connectWiFi] configuring custom IP");
     IPAddress ip, gw, sn, dns1, dns2;
     bool ok = ip.fromString(cfg.wifi_staticIP) &&
               gw.fromString(cfg.wifi_gateway) &&
@@ -325,11 +326,11 @@ bool connectWiFi() {
     if (ok) {
       WiFi.config(ip, gw, sn, dns1, dns2);
     } else {
-      Serial.println("[connectWiFi]: Invalid static IP settings stored - falling back to DHCP.");
+      Serial.println("[connectWiFi] Invalid static IP settings stored - falling back to DHCP.");
     }
   }
 
-  Serial.printf("[connectWiFi]: Connecting to SSID: %s\n", cfg.wifi_ssid.c_str());
+  Serial.printf("[connectWiFi] Connecting to SSID: %s\n", cfg.wifi_ssid.c_str());
   WiFi.begin(cfg.wifi_ssid.c_str(), cfg.wifi_password.c_str());
 
   unsigned long start = millis();
@@ -340,25 +341,25 @@ bool connectWiFi() {
   Serial.println();
 
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.print("[connectWiFi]: Connected.\n");
-    Serial.printf("[connectWiFi]: IP address: %s\n", WiFi.localIP().toString().c_str());
-    Serial.printf("[connectWiFi]: Signal: %ddBm\n", WiFi.RSSI());
+    Serial.print("[connectWiFi] Connected.\n");
+    Serial.printf("[connectWiFi] IP address: %s\n", WiFi.localIP().toString().c_str());
+    Serial.printf("[connectWiFi] Signal: %ddBm\n", WiFi.RSSI());
     return true;
   }
 
-  Serial.println("[connectWiFi]: Failed to connect to WiFi.");
-  Serial.println("[connectWiFi]: Switchinch ESP32 to AP mode.");
+  Serial.println("[connectWiFi] Failed to connect to WiFi.");
+  Serial.println("[connectWiFi] Switchinch ESP32 to AP mode.");
   //startConfigPortal();
   return false;
 }
 
 void startConfigPortal() {
-  Serial.println("[startConfigPortal]: setup WiFi mode to WIFI_AP");
+  Serial.println("[startConfigPortal] setup WiFi mode to WIFI_AP");
   WiFi.mode(WIFI_AP);
   WiFi.softAP(xDeviceName, xDeviceName);
 
   apIP = WiFi.softAPIP();
-  Serial.printf("[startConfigPortal]: Access Point ready. SSID: %s Portal address: http://%s\n", xDeviceName.c_str(), apIP.toString().c_str());
+  Serial.printf("[startConfigPortal] Access Point ready. SSID: %s Portal address: http://%s\n", xDeviceName.c_str(), apIP.toString().c_str());
 
   // Answer every DNS query with our own IP, regardless of the domain
   // requested. This is what triggers the OS's "sign in to network"
@@ -408,7 +409,7 @@ void sendFile(const char* path, const char* type) {
     return;
   }
   server.streamFile(f, type);
-  Serial.printf("[sendFile]: %s\n", path);
+  Serial.printf("[sendFile] %s\n", path);
   f.close();
 }
 
@@ -470,13 +471,13 @@ void bootGuard() {                       // call first in setup()
   p.begin("bootguard", false);
   uint8_t boots = p.getUChar("boots", 0) + 1;
   p.putUChar("boots", boots);            // saved before anything risky runs
-  Serial.printf("[bootGuard]: risky boot: %d out of limit: %d\n", boots, BOOT_LIMIT);
+  Serial.printf("[bootGuard] risky boot: %d out of limit: %d\n", boots, BOOT_LIMIT);
   bool pending = p.getBool("pending", false);
-  Serial.printf("[bootGuard]: pending: %d\n", pending);
+  Serial.printf("[bootGuard] pending: %d\n", pending);
   p.end();
 
   if (boots > BOOT_LIMIT) {
-    Serial.printf("[bootGuard]: number of boots crossed limit: %d and config will be restored from Last Known Good.\n", BOOT_LIMIT);
+    Serial.printf("[bootGuard] number of boots crossed limit: %d and config will be restored from Last Known Good.\n", BOOT_LIMIT);
     if (pending)
       restoreLKGconfig();  // your function: copy "good" -> active, clear pending 
     p.begin("bootguard", false);
@@ -488,7 +489,7 @@ void bootGuard() {                       // call first in setup()
 
 void bootGuardLoop() {                   // call from loop()
   if (!stableHandled && millis() > STABLE_MS && MQTTclient.connected()) {
-    Serial.printf("[bootGuardLoop]: timeout for config stabilization passed. Reseting boot count and clearing 'pending' flag.\n");
+    Serial.printf("[bootGuardLoop] timeout for config stabilization passed. Reseting boot count and clearing 'pending' flag.\n");
     stableHandled = true;
     Preferences p;
     p.begin("bootguard", false);
