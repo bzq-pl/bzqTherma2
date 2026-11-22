@@ -204,7 +204,7 @@ void generateJsonReadings(JsonArray xArray, ReadingSession session){
   String    x_label;
 
 
-  Serial.printf("[generateJsonReadings] session.registers.size():%d\n", session.registers.size());
+  //Serial.printf("[generateJsonReadings] session.registers.size():%d\n", session.registers.size());
   for (int i = 0; i < session.registers.size(); i++){
     //session.registers[i].registryID;
     //session.registers[i].buffer_data;
@@ -218,8 +218,8 @@ void generateJsonReadings(JsonArray xArray, ReadingSession session){
     if (already_processed)    // this session.registers[i].registryID was already processed - no need to decode it. it's already decoded.
       break;
     else{           
-                // this is 1st time to ptocess session.registers[i].registryID 
-      Serial.printf("[generateJsonReadings] start conversion of register: 0x%02x\n", session.registers[i].registryID);
+      // this is 1st time to process session.registers[i].registryID 
+      //Serial.printf("[generateJsonReadings] start conversion of register: 0x%02x\n", session.registers[i].registryID);
       converter.n_readRegistryValues(xArray, session.registers[i].buffer_data.data(), cfg.hp_protocol);
     }
   }

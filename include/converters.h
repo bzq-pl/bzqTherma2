@@ -108,26 +108,23 @@ public:
         obj["convid"]   = hp_registers[i].convid;
         obj["label"]    = hp_registers[i].label.c_str();
 
-        Serial.printf("[bzq_readRegistryValues] i:%d registryID:0x%02x\n", i, registryID);
+        //Serial.printf("[bzq_readRegistryValues] i:%d registryID:0x%02x\n", i, registryID);
         unsigned char *input = data;
         input += hp_registers[i].offset + offset;
         convResult = bzq_convert(hp_registers[i].convid, hp_registers[i].size, input);
         if (!convResult.isEmpty() && convResult.length()) {
           convResult_ptr = convResult.c_str();
           
-          // 1. Check if it is an Integer
-          strtol(convResult_ptr, &endptr, 10);
+          strtol(convResult_ptr, &endptr, 10);  // 1. Check if it is an Integer
           if (*endptr == '\0')
             obj["value"] = convResult.toInt();
-
-          // 2. Check if it is a Float
-          strtod(convResult_ptr, &endptr);
-          if (*endptr == '\0')
-            obj["value"] = convResult.toFloat();
-          
-          // string
-          obj["value"] = convResult;
-
+          else {
+            strtod(convResult_ptr, &endptr);    // 2. Check if it is a Float
+            if (*endptr == '\0')
+              obj["value"] = convResult.toFloat();
+            else
+              obj["value"] = convResult;      // No Integer, no Float then it's String
+          }
           Serial.printf("[bzq_readRegistryValues] added reading: ");
           serializeJson(obj, Serial);
           Serial.printf("\n");
@@ -135,8 +132,6 @@ public:
         num++;
       }
     }
-
-
     return num;
   }
   
@@ -541,7 +536,7 @@ public:
 */
 
   String bzq_convert(int16_t convId, uint8_t data_size, unsigned char *data) {
-    Serial.printf("[bzq_convert] starting conversion for: convId: %d, data_size: %d\n", convId, data_size);
+    Serial.printf("[bzq_convert] starting conversion for: convId: %d, data_size: %d, ", convId, data_size);
 
     char asString[30] = "";
     asString[0] = '\0';
@@ -550,7 +545,7 @@ public:
     String returnString;
 
   // if (!quiet) {
-    Serial.print("Converting from:");
+    Serial.print("data: ");
     for (int i = 0; i < data_size; i++)
         Serial.printf(" 0x%02x ", data[i]);
     Serial.print("\n");
