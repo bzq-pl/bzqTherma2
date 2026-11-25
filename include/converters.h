@@ -14,16 +14,14 @@ public:
     //LabelDef *activeLabels = nullptr;
     //size_t activeCount = 0;
 
-/*    
-    void setLabels(LabelDef *labels, size_t count)
+/*  void setLabels(LabelDef *labels, size_t count)
     {
         activeLabels = labels;
         activeCount = count;
     }
 */
 
-/*
-    void getLabels(char registryID, LabelDef *ret[], int &num)
+/*  void getLabels(char registryID, LabelDef *ret[], int &num)
     {
         num = 0;
         for (size_t i = 0; i < activeCount; i++)
@@ -36,15 +34,13 @@ public:
     }
 */
 
-/*
-     void getLabels_(char registryID, LabelDef *ret[], int &num){
+/*  void getLabels_(char registryID, LabelDef *ret[], int &num){
 
      }
 */
 
-/*
+/*   void readRegistryValues(unsigned char *data, unsigned char protocol)
     // Extract all values from the registry data response
-    void readRegistryValues(unsigned char *data, unsigned char protocol)
     {
         if (protocol == 'S')
         {
@@ -66,8 +62,7 @@ public:
     else
       return bzq_readRegistryValues(xRreadings, data[1], data, 3);
   }
-/*
-    void readRegistryValues(char registryID, unsigned char *data, unsigned int offset)
+/*. void readRegistryValues(char registryID, unsigned char *data, unsigned int offset)
     {
         // Serial.printf("For registry %d, we have these labels:\n", registryID);
         int num = 0;
@@ -82,6 +77,7 @@ public:
         }
     }
 */    
+  
   int bzq_readRegistryValues(JsonArray xReadings, char registryID, unsigned char *data, unsigned int offset) {
     // Serial.printf("For registry %d, we have these labels:\n", registryID);
     int num = 0;
@@ -134,8 +130,8 @@ public:
     }
     return num;
   }
-  
-  int n_readRegistryValues(JsonArray xReadings, char registryID, unsigned char *data, unsigned int offset) {
+
+/*int n_readRegistryValues(JsonArray xReadings, char registryID, unsigned char *data, unsigned int offset) {
     // Serial.printf("For registry %d, we have these labels:\n", registryID);
     int num = 0;
     //LabelDef *labels[128];
@@ -160,10 +156,9 @@ public:
     }
     return num;
   }
+*/
 
-
-/*
-    void convert(LabelDef *def, unsigned char *data)
+/*. void convert(LabelDef *def, unsigned char *data)
     {
         def->asString[0] = {0};
         int convId = def->convid;

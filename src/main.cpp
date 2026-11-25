@@ -27,6 +27,8 @@ When you finish: git add ., git commit -m "...", git push
 #else
   #include <Arduino.h>
 #endif
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #include <ArduinoJson.h>
 #include <WiFi.h>
@@ -66,6 +68,8 @@ std::vector<uint8_t> registryIDs;
 IPAddress apIP;
 
 unsigned long last_ntp_update = 0;
+static TaskHandle_t xTask_readingsLoop = NULL;
+SemaphoreHandle_t xMutex = xSemaphoreCreateMutex();   // semaphore to control entering and consuming redaing from deque 
 
 // put function declarations here:
 String jsonEscape(const String& s);
@@ -84,6 +88,7 @@ void bootGuardLoop();
 void addDeviceStatus(JsonObject dst);
 void addDeviceStatus(JsonDocument& doc);
 void hpLoop(void *);
+void readingsLoop(void *);
 
 #include "bzq_OTA.h"
 #include "config.h"
@@ -156,6 +161,7 @@ void setup() {
   registerCommonRoutes();
   server.begin();
   xTaskCreate(hpLoop, "heatpump", 8192, nullptr, 1, nullptr);
+  xTaskCreate(readingsLoop, "readings", 8192, nullptr, 1, &xTask_readingsLoop);
 }
 
 void loop() {
@@ -225,7 +231,7 @@ void generateJsonReadings(JsonArray xArray, ReadingSession session){
   }
 }
 
-void hpLoop(void *){
+void hpLoop(void *) {
   for(;;){
     unsigned long long xStartLoop = esp_timer_get_time();
     
@@ -244,8 +250,10 @@ void hpLoop(void *){
             Serial.printf("[hpLoop] Retrying read register 0x%02x...\n", registryIDs[i]);
             delay(200);
           }
+          else
+            break; // we have good reading (n>0) or we cross limit of retry
         }
-        while (n<=0 && tries++ < cfg.hp_query_rerty);
+        while (1);
         if (n > 0)
           s.registers.push_back({registryIDs[i], std::vector<uint8_t>(buff, buff + n)});
 
@@ -256,10 +264,21 @@ void hpLoop(void *){
             //updateValues(registryIDs[i]);       //add read value to JSON message
         }
       //}
-      //if (!s.registers.empty())
-        //addSession(std::move(s));
       }
-      xReadings.push_back({
+      if (!s.registers.empty()) {   // s must contain any readings
+        // below function was called only from one place then I moved this code here
+        // addSession(std::move(s)); // it makes xReadings.push_back(std::move(s));
+        if (ESP.getFreeHeap() > MIN_FREE_MEM){
+          // this section must be protected by mutex
+          if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+            xReadings.push_back(std::move(s));      // producer
+            xSemaphoreGive(xMutex);
+          }
+        }
+        Serial.printf("[hpLoop] avialable size of memory balow limit (%ld). New reaging not stored in RAM!\n", MIN_FREE_MEM);
+      }
+
+/*    xReadings.push_back({
         1763322120,   // ts (placeholder, use your epoch or uptime)
         1,            // cfgRev (placeholder)
         {             // registers
@@ -273,7 +292,7 @@ void hpLoop(void *){
           {0x63, {0x40, 0x63, 0x13, 0x80, 0x00, 0x01, 0x70, 0x91, 0x14, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9F} }
         }
       });
-
+ */
       //s = xReadings.back();
 
       JsonDocument doc;
@@ -288,13 +307,65 @@ void hpLoop(void *){
       serializeJsonPretty(doc, Serial);
       Serial.println();
     
+
+    // to wake-up readingLoop function before it runs according to its schedule use below code
+    //  if (xTask_readingsLoop != NULL)
+    //  xTaskNotifyGive(xTask_readingsLoop);
     //
     Serial.printf("Done. Waiting %ld s...", (long)(cfg.hp_frequency - ((esp_timer_get_time() - xStartLoop)/1000000)));
-    while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){
-      delay(500);
-    }
+    vTaskDelay(pdMS_TO_TICKS((cfg.hp_frequency - ((esp_timer_get_time() - xStartLoop)/1000000))*1000));
+    // while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){
+    //   delay(500);
+    // }
   }
   //uxTaskGetStackHighWaterMark()
+}
+
+void readingsLoop (void *) {
+  TickType_t xLastWakeTime = xTaskGetTickCount();
+  const TickType_t xFrequency = pdMS_TO_TICKS(1* 60 * 1000);
+
+  for (;;) {
+    Serial.printf("[readingsLoop] Strating. Available stack: %u B\n", uxTaskGetStackHighWaterMark(NULL));
+    Serial.printf("[readingsLoop] number of redings to process: %d\n", xReadings.size());
+
+    vTaskDelay(pdMS_TO_TICKS(10 * 1000));  // replace this line by dequeue reagins and sending them to MQTT
+    bool got = false;
+    ReadingSession s;
+    if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+      if (!xReadings.empty()) {
+        s = std::move(xReadings.front());
+        xReadings.pop_front();
+      }
+      xSemaphoreGive(xMutex);
+    } 
+    if (got) {
+      // here goes real proces of reading consumed from queue
+      std::time_t raw_time = static_cast<std::time_t>(s.ts);
+      std::tm* xTimeStamp = localtime(&raw_time);
+      char strTimeStamp[20];
+      strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%d %H:%M:%S", xTimeStamp);
+
+      Serial.printf("[readingsLoop] Dequeued reading record time_stamp: %s number of registers: %d\n", strTimeStamp, s.registers.size());
+    }
+
+    // how many fullseconds left to next readingsLoop cycle 60 sekund
+    TickType_t xElapsed = xTaskGetTickCount() - xLastWakeTime;
+    TickType_t xTimeToSleep = (xElapsed < xFrequency) ? (xFrequency - xElapsed) : 0;
+
+    // Czekaj pozostały czas (50 s) LUB obudź natychmiast przez xTaskNotifyGive()
+    if (ulTaskNotifyTake(pdTRUE, xTimeToSleep) > 0) {
+      Serial.printf("[readingsLoop] awake signal arrived and task was resumed\n");
+      xLastWakeTime = xTaskGetTickCount();
+    } else {
+      Serial.printf("[readingsLoop] timeout passed and Task will be now executed according to its frequency\n");
+      if (xElapsed < xFrequency) xLastWakeTime = xLastWakeTime + xFrequency;
+      else xLastWakeTime = xTaskGetTickCount();
+    }
+
+    // xTaskDelayUntil(&xLastWakeTime, xFrequency);    // wait for next iteration of task
+  }
+
 }
 
 // put function definitions here:
