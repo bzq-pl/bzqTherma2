@@ -121,6 +121,7 @@ void setup() {
   loadConfig();
 
   hpSerial.begin(9600, SERIAL_CONFIG, cfg.hp_rxPin, cfg.hp_txPin);
+  Serial.printf("[setup] hpSerial rx=%d tx=%d\n", cfg.hp_rxPin, cfg.hp_txPin);
   
   M5.Display.println("Config loaded.");
   M5.Display.println("Connecting WiFi...");
@@ -222,7 +223,7 @@ void generateJsonReadings(JsonArray xArray, ReadingSession session){
       }
     }
     if (already_processed)    // this session.registers[i].registryID was already processed - no need to decode it. it's already decoded.
-      break;
+      continue;
     else{           
       // this is 1st time to process session.registers[i].registryID 
       //Serial.printf("[generateJsonReadings] start conversion of register: 0x%02x\n", session.registers[i].registryID);
@@ -275,7 +276,8 @@ void hpLoop(void *) {
             xSemaphoreGive(xMutex);
           }
         }
-        Serial.printf("[hpLoop] avialable size of memory balow limit (%ld). New reaging not stored in RAM!\n", MIN_FREE_MEM);
+        else
+          Serial.printf("[hpLoop] avialable size of memory below limit (%lu). New reaging not stored in RAM!\n", MIN_FREE_MEM);
       }
 
    /* 
@@ -294,7 +296,8 @@ void hpLoop(void *) {
         }
       });
     */
-    xReadings[xReadings.size()-1].ts = time(NULL); 
+    if (xReadings.size() > 0) {
+      xReadings[xReadings.size()-1].ts = time(NULL); 
  
       //s = xReadings.back();
 
@@ -309,13 +312,14 @@ void hpLoop(void *) {
       addDeviceStatus(doc);
       serializeJsonPretty(doc, Serial);
       Serial.println();
+    }
     
 
     // to wake-up readingLoop function before it runs according to its schedule use below code
     //  if (xTask_readingsLoop != NULL)
     //  xTaskNotifyGive(xTask_readingsLoop);
     //
-    Serial.printf("Done. Waiting %ld s...", (long)(cfg.hp_frequency - ((esp_timer_get_time() - xStartLoop)/1000000)));
+    Serial.printf("Done. Waiting %ld s...\n", (long)(cfg.hp_frequency - ((esp_timer_get_time() - xStartLoop)/1000000)));
     vTaskDelay(pdMS_TO_TICKS((cfg.hp_frequency - ((esp_timer_get_time() - xStartLoop)/1000000))*1000));
     // while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){
     //   delay(500);
