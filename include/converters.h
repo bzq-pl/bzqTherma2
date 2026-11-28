@@ -91,7 +91,7 @@ public:
     //getLabels(registryID, labels, num);
 
     //for (int i = 0; i < num; i++)
-    Serial.printf("[bzq_readRegistryValues] Start for registryID: 0x%02x, offset: %d; hp_registers.size(): %d\n",registryID, offset, hp_registers.size());
+    // Serial.printf("[bzq_readRegistryValues] Start for registryID: 0x%02x, offset: %d; hp_registers.size(): %d\n",registryID, offset, hp_registers.size());
     for (int i = 0; i < hp_registers.size(); i++) {
       if (hp_registers[i].registerID == registryID) {
         obj = xReadings.add<JsonObject>();
@@ -531,7 +531,7 @@ public:
 */
 
   String bzq_convert(int16_t convId, uint8_t data_size, unsigned char *data) {
-    Serial.printf("[bzq_convert] starting conversion for: convId: %d, data_size: %d, ", convId, data_size);
+    // Serial.printf("[bzq_convert] starting conversion for: convId: %d, data_size: %d, ", convId, data_size);
 
     char asString[30] = "";
     asString[0] = '\0';
@@ -540,10 +540,10 @@ public:
     String returnString;
 
   // if (!quiet) {
-    Serial.print("data: ");
-    for (int i = 0; i < data_size; i++)
-        Serial.printf(" 0x%02x ", data[i]);
-    Serial.print("\n");
+    // Serial.print("data: ");
+    // for (int i = 0; i < data_size; i++)
+    //     Serial.printf(" 0x%02x ", data[i]);
+    // Serial.print("\n");
   // }
     switch (convId) {
       case 100: strlcat(asString, (char*)data, data_size); break;
@@ -785,7 +785,7 @@ public:
     else
       returnString = String(asDouble);
     
-    Serial.printf("[bzq_convert] result of converstion: %s\n", returnString.c_str());
+    // Serial.printf("[bzq_convert] result of converstion: %s\n", returnString.c_str());
 
     return returnString;
   }

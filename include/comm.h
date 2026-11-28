@@ -4,7 +4,7 @@ HardwareSerial hpSerial(1);
 #define SERIAL_CONFIG (SERIAL_8E1)
 #define SERIAL_FLUSH_TX_ONLY false
 
-#define SER_TIMEOUT 300000 //leave 300ms for the machine to answer
+#define SER_TIMEOUT 500000 //leave 300ms for the machine to answer
 
 SemaphoreHandle_t hpSerialMutex = xSemaphoreCreateRecursiveMutex();
 void hpSerialLock() { xSemaphoreTakeRecursive(hpSerialMutex, portMAX_DELAY); }
@@ -28,6 +28,7 @@ void logBuffer(unsigned char *buffer, size_t len)
     sprintf(bufflog + i * 5, "0x%02x ", buffer[i]);
   }
   // mqttSerial.print(bufflog);
+  Serial.printf("[logBuffer] bufflog:%s\n", bufflog);
 }
 
 int get_reply_len(char regID, char protocol='I')
@@ -93,7 +94,9 @@ int queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
   {
     if (hpSerial.available())
     {
+      Serial.printf("index: %d ", len);
       buffer[len++] = hpSerial.read();
+      Serial.printf("buffer[index]: 0x%02x\n", buffer[len-1]);
       if (protocol == 'I' && len == 3)
       {
         // Override reply length with the actual one (not counting already read bytes, see doc/Daikin I protocol.md)

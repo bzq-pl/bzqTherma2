@@ -278,7 +278,8 @@ void hpLoop(void *) {
         Serial.printf("[hpLoop] avialable size of memory balow limit (%ld). New reaging not stored in RAM!\n", MIN_FREE_MEM);
       }
 
-/*    xReadings.push_back({
+   /* 
+      xReadings.push_back({
         1763322120,   // ts (placeholder, use your epoch or uptime)
         1,            // cfgRev (placeholder)
         {             // registers
@@ -292,7 +293,9 @@ void hpLoop(void *) {
           {0x63, {0x40, 0x63, 0x13, 0x80, 0x00, 0x01, 0x70, 0x91, 0x14, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9F} }
         }
       });
- */
+    */
+    xReadings[xReadings.size()-1].ts = time(NULL); 
+ 
       //s = xReadings.back();
 
       JsonDocument doc;
@@ -329,26 +332,29 @@ void readingsLoop (void *) {
     Serial.printf("[readingsLoop] Strating. Available stack: %u B\n", uxTaskGetStackHighWaterMark(NULL));
     Serial.printf("[readingsLoop] number of redings to process: %d\n", xReadings.size());
 
-    vTaskDelay(pdMS_TO_TICKS(10 * 1000));  // replace this line by dequeue reagins and sending them to MQTT
-    bool got = false;
-    ReadingSession s;
-    if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
-      if (!xReadings.empty()) {
-        s = std::move(xReadings.front());
-        xReadings.pop_front();
+    //vTaskDelay(pdMS_TO_TICKS(10 * 1000));  // replace this line by dequeue reagins and sending them to MQTT
+    size_t xDequeSize = xReadings.size();
+    for (int i = 0; i < xDequeSize; i++){
+      bool got = false;
+      ReadingSession s;
+      if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+        if (!xReadings.empty()) {
+          s = std::move(xReadings.front());
+          xReadings.pop_front();
+          got = true;
+        }
+        xSemaphoreGive(xMutex);
+      } 
+      if (got) {
+        // here goes real proces of reading consumed from queue
+        std::time_t raw_time = static_cast<std::time_t>(s.ts);
+        std::tm* xTimeStamp = localtime(&raw_time);
+        char strTimeStamp[20];
+        strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%d %H:%M:%S", xTimeStamp);
+
+        Serial.printf("[readingsLoop] Dequeued reading record time_stamp: %s number of registers: %d\n", strTimeStamp, s.registers.size());
       }
-      xSemaphoreGive(xMutex);
-    } 
-    if (got) {
-      // here goes real proces of reading consumed from queue
-      std::time_t raw_time = static_cast<std::time_t>(s.ts);
-      std::tm* xTimeStamp = localtime(&raw_time);
-      char strTimeStamp[20];
-      strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%d %H:%M:%S", xTimeStamp);
-
-      Serial.printf("[readingsLoop] Dequeued reading record time_stamp: %s number of registers: %d\n", strTimeStamp, s.registers.size());
     }
-
     // how many fullseconds left to next readingsLoop cycle 60 sekund
     TickType_t xElapsed = xTaskGetTickCount() - xLastWakeTime;
     TickType_t xTimeToSleep = (xElapsed < xFrequency) ? (xFrequency - xElapsed) : 0;

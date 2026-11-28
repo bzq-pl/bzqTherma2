@@ -51,8 +51,8 @@ struct ESP32Config {
   int8_t hp_rxPin;       // Pin connected to the TX pin of X10A
   int8_t hp_txPin;       // Pin connected to the RX pin of X10A
   String hp_model;       // Heat pump model
-  int8_t hp_model_id;
-  int8_t hp_protocol;      // Heat pump protocol
+  uint8_t hp_model_id;
+  char hp_protocol = 'I';      // Heat pump protocol
   //uint32_t* hp_keys  = nullptr;
   std::vector<uint32_t> hp_keys;
 };
@@ -66,7 +66,7 @@ ESP32Config cfg_LKG;    // Last Knwon Good configuraiton - stable configuraiton
 #include "nvs.h"
 
 void listFullNVS(){
-  Serial.println("\n===== ROZPOCZĘCIE SKANOWANIA PAMIĘCI NVS =====");
+  // Serial.println("\n===== ROZPOCZĘCIE SKANOWANIA PAMIĘCI NVS =====");
   
   // Inicjalizacja iteratora - szukamy na domyślnej partycji "nvs" 
   // dla dowolnego typu danych (NVS_TYPE_ANY)
@@ -74,7 +74,7 @@ void listFullNVS(){
   nvs_iterator_t it = nvs_entry_find("nvs", NULL, NVS_TYPE_ANY);
     
   if (it == NULL) {
-    Serial.println("Pamięć NVS jest pusta lub nie można jej przeszukać.");
+    Serial.println("[listFullNVS] Pamięć NVS jest pusta lub nie można jej przeszukać.");
     return;
   }
 
@@ -83,7 +83,7 @@ void listFullNVS(){
     nvs_entry_info_t info;
     nvs_entry_info(it, &info); // Pobranie szczegółów o aktualnym wpisie
     
-    Serial.printf("[%d] Grupa (Namespace): %-15s | Klucz (Key): %-15s | Typ danych: ", ++count, info.namespace_name, info.key);
+    // Serial.printf("[%d] Grupa (Namespace): %-15s | Klucz (Key): %-15s | Typ danych: ", ++count, info.namespace_name, info.key);
     
     // Rozpoznawanie typu danych zapisanego pod kluczem
     switch (info.type) {
@@ -106,7 +106,7 @@ void listFullNVS(){
   
   // Zwolnienie pamięci zajętej przez iterator
   nvs_release_iterator(it);
-  Serial.printf("===== ZAKOŃCZONO SKANOWANIE. Znaleziono wpisów: %d =====\n\n", count);
+  // Serial.printf("===== ZAKOŃCZONO SKANOWANIE. Znaleziono wpisów: %d =====\n\n", count);
 }
 
 bool containsReg(std::vector<uint8_t> regVector, uint8_t value){
@@ -117,7 +117,7 @@ bool containsReg(std::vector<uint8_t> regVector, uint8_t value){
   return false;
 }
 
-void fillAdditionalInfo(ESP32Config x_cfg){
+void fillAdditionalInfo(ESP32Config &x_cfg){
   JsonDocument doc;
   DeserializationError error;
   // load JSON file with models of pumps to get pump ID and pump protocol
@@ -142,18 +142,18 @@ void fillAdditionalInfo(ESP32Config x_cfg){
   for (JsonObject pump : array) {
     if (pump["name"] == x_cfg.hp_model){
       x_cfg.hp_model_id = pump["id"];  
-      x_cfg.hp_protocol = pump["protocol"];
+      x_cfg.hp_protocol = (pump["protocol"] | "I")[0]; // this takes 1st character
       foundPump = true;
       break;
     }
   }
   if (!foundPump){
     x_cfg.hp_model_id = -1;  
-    x_cfg.hp_protocol = -1;
+    x_cfg.hp_protocol = 'I';
     Serial.printf("[loadConfig] can't find in file /hp/models.json pump definition for name: %s\n", x_cfg.hp_model.c_str());
     return;
   }
-  Serial.printf("[loadConfig] Pump ID: %d\tProtocol: %d\n", x_cfg.hp_model_id, x_cfg.hp_protocol);
+  Serial.printf("[loadConfig] Pump ID: %d\tProtocol: %c\n", x_cfg.hp_model_id, x_cfg.hp_protocol);
 
   // load JSON file with configuration to get labels for registers
   jsonFile = LittleFS.open("/hp/catalog.json", "r");
@@ -650,7 +650,7 @@ void configPrint(ESP32Config x_cfg){
   Serial.printf("hp_txPin:\t%d\n", x_cfg.hp_txPin);       // Pin connected to the RX pin of X10A
   Serial.printf("hp_model:\t%s\n", x_cfg.hp_model.c_str());       // Heat pump model
   Serial.printf("hp_model_id:\t%d\n", x_cfg.hp_model_id);
-  Serial.printf("hp_protocol:\t%d\n", x_cfg.hp_protocol);      // Heat pump protocol
+  Serial.printf("hp_protocol:\t%c\n", x_cfg.hp_protocol);      // Heat pump protocol
   // std::vector<uint32_t> hp_keys;
   for (uint32_t k : x_cfg.hp_keys)
     Serial.printf("\thp_key:%lu\n", k);
