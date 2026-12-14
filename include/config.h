@@ -2,14 +2,14 @@
 #include <vector>
 
 #define CONFIG_NVS_NAMESPACE DEVICE ".cfg"
-struct strRegister {
+struct structRegister {
   uint8_t     registerID;
   uint8_t     offset;
   uint16_t    convid;
   uint8_t     size;
   std::string label;
 };
-std::vector<strRegister> hp_registers;
+std::vector<structRegister> hp_registers;
 
 // ---------- Config model ----------
 struct ESP32Config {
@@ -42,7 +42,6 @@ struct ESP32Config {
   String mqtt_topic_publ_conf;
   String mqtt_topic_subs_power;
   String mqtt_topic_subs_config;
-  int mqtt_number_attempts;
 
   // Heat Pump
   String hp_device_id; // identifier of heat-pump
@@ -64,6 +63,33 @@ ESP32Config cfg_LKG;    // Last Knwon Good configuraiton - stable configuraiton
 // ---------- List full content of NVS ----------
 #include "nvs_flash.h"
 #include "nvs.h"
+
+// Key layout (must match makeKey() in data/hp-config.html):
+//   bits 31..24 register ID | 23..16 offset | 15..4 conversion ID (10 bits used) | 3..0 size
+inline uint32_t regKey(uint8_t reg, uint8_t off, uint16_t conv, uint8_t size) {
+  return ((uint32_t)reg << 24) | ((uint32_t)off << 16) | ((uint32_t)(conv & 0x3FF) << 4) | (uint32_t)(size & 0xF);
+}
+
+inline uint32_t regKey(const structRegister &r) {
+  return regKey(r.registerID, r.offset, r.convid, r.size);
+}
+
+inline structRegister regFromKey(uint32_t key) {       // label is left empty
+  structRegister r{};
+  r.registerID = (uint8_t)(key >> 24);
+  r.offset     = (uint8_t)((key >> 16) & 0xFF);
+  r.convid     = (uint16_t)((key >> 4) & 0x3FF);
+  r.size       = (uint8_t)(key & 0xF);
+  return r;
+}
+
+// Decodes a key into its four parts (layout described above regKey()).
+inline void regFromKey(uint32_t key, uint8_t &reg, uint8_t &off, uint16_t &conv, uint8_t &size) {
+  reg  = (uint8_t)(key >> 24);
+  off  = (uint8_t)((key >> 16) & 0xFF);
+  conv = (uint16_t)((key >> 4) & 0x3FF);
+  size = (uint8_t)(key & 0xF);
+}
 
 void listFullNVS(){
   // Serial.println("\n===== ROZPOCZĘCIE SKANOWANIA PAMIĘCI NVS =====");
@@ -122,19 +148,19 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
   DeserializationError error;
   // load JSON file with models of pumps to get pump ID and pump protocol
   if (!LittleFS.begin(true)){
-    Serial.println("[loadConfig] LittleFS mount failed");
+    Serial.println("[fillAdditionalInfo] LittleFS mount failed");
     return;
   }
 
   File jsonFile = LittleFS.open("/hp/models.json", "r");
   if (!jsonFile){
-    Serial.printf("[loadConfig] can't open JSON file with pumps models\n");
+    Serial.printf("[fillAdditionalInfo] can't open JSON file with pumps models\n");
     return; 
   }
   error = deserializeJson(doc, jsonFile);
   jsonFile.close();
   if (error){
-    Serial.printf("[loadConfig] file with pumps models is not correct JSON file. error: %s\n", error.c_str());
+    Serial.printf("[fillAdditionalInfo] file with pumps models is not correct JSON file. error: %s\n", error.c_str());
     return; 
   }
   JsonArray array = doc["models"];
@@ -150,21 +176,21 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
   if (!foundPump){
     x_cfg.hp_model_id = -1;  
     x_cfg.hp_protocol = 'I';
-    Serial.printf("[loadConfig] can't find in file /hp/models.json pump definition for name: %s\n", x_cfg.hp_model.c_str());
+    Serial.printf("[fillAdditionalInfo] can't find in file /hp/models.json pump definition for name: %s\n", x_cfg.hp_model.c_str());
     return;
   }
-  Serial.printf("[loadConfig] Pump ID: %d\tProtocol: %c\n", x_cfg.hp_model_id, x_cfg.hp_protocol);
+  Serial.printf("[fillAdditionalInfo] Pump ID: %d\tProtocol: %c\n", x_cfg.hp_model_id, x_cfg.hp_protocol);
 
   // load JSON file with configuration to get labels for registers
   jsonFile = LittleFS.open("/hp/catalog.json", "r");
   if (!jsonFile){
-    Serial.printf("[loadConfig] can't open JSON file with registers catalog\n");
+    Serial.printf("[fillAdditionalInfo] can't open JSON file with registers catalog\n");
     return; 
   }
   error = deserializeJson(doc, jsonFile);
   jsonFile.close();
   if (error){
-    Serial.printf("[loadConfig] file with registers catalog is not correct JSON file. error: %s\n", error.c_str());
+    Serial.printf("[fillAdditionalInfo] file with registers catalog is not correct JSON file. error: %s\n", error.c_str());
     return; 
   }
   array = doc["entries"];
@@ -179,13 +205,14 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
   boolean foundModel;
   for (int i = 0; i < x_cfg.hp_keys.size(); i++) {
     uint32_t key = x_cfg.hp_keys[i];
-    Serial.printf("[loadConfig] handling key number %d with value %d\n", i, x_cfg.hp_keys[i]);
+    Serial.printf("[fillAdditionalInfo] handling key number %d with value %d\n", i, x_cfg.hp_keys[i]);
 
-    strRegister r{};
-    r.registerID = (key >> 24);
-    r.offset = (key >> 16) & 0xFF;
-    r.convid = (key >> 4) & 0x3FF;
-    r.size = (key & 0xF);
+    structRegister r{};
+    r = regFromKey(key);
+    // r.registerID = (key >> 24);
+    // r.offset = (key >> 16) & 0xFF;
+    // r.convid = (key >> 4) & 0x3FF;
+    // r.size = (key & 0xF);
     if (!containsReg(registryIDs, r.registerID))
       registryIDs.push_back(r.registerID);
 
@@ -209,7 +236,7 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
           }
         }
         if (foundModel){ 
-          Serial.printf("[loadConfig] for RegID: %d Offset: %d Conv: %d Size: %d Label is: %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
+          Serial.printf("[fillAdditionalInfo] for RegID: %d Offset: %d Conv: %d Size: %d Label is: %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
           break;
         }
       }
@@ -217,12 +244,12 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
         // Serial.printf("[loadConfig] can't find pump model ID %d in file /hp/config.json registers definition for RegID: %d Offset: %d Conv: %d Size: %d\n", cfg.hp_model_id, r.registerID, r.offset, r.convid, r.size);
     }
     if (!foundRegister){
-      Serial.printf("[loadConfig] can't find register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
+      Serial.printf("[fillAdditionalInfo] can't find register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
       return;
     }
     
     // reg[i].label = strdup("Default Label"); // Placeholder, should be replaced with actual label if available
-    // Store the strRegister in a list or array as needed. This is just an example and will depend on how you want to manage the strRegister structures.
+    // Store the structRegister in a list or array as needed. This is just an example and will depend on how you want to manage the structRegister structures.
     // hp_registers.push_back(r);
   } 
   Serial.printf("[fillAdditionalInfo] hp registers definition: hp_registers.size() = %d\n", hp_registers.size());
@@ -265,7 +292,6 @@ void loadConfig() {
   cfg.mqtt_user       = prefs.getString("mqtt_user", "");
   cfg.mqtt_password   = prefs.getString("mqtt_password", "");
   cfg.mqtt_buf_size   = prefs.getUInt("mqtt_buf_size", 32768);
-  cfg.mqtt_number_attempts = prefs.getInt("mqtt_attempts",3);
   cfg.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devMAC + "/lastwill";
   cfg.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devMAC + "/readings";
   cfg.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devMAC + "/log";
@@ -293,7 +319,7 @@ void loadConfig() {
     prefs.end();
     return;
   }
-  //strRegister* reg = new strRegister[hp_keys_len / sizeof(uint32_t)]; // Allocate memory for the strRegister array
+  //structRegister* reg = new structRegister[hp_keys_len / sizeof(uint32_t)]; // Allocate memory for the structRegister array
   
   fillAdditionalInfo(cfg);
   
@@ -359,7 +385,7 @@ void loadConfig() {
     uint32_t key = cfg.hp_keys[i];
     Serial.printf("[loadConfig] handling key number %d with value %d\n", i, cfg.hp_keys[i]);
 
-    strRegister r{};
+    structRegister r{};
     r.registerID = (key >> 24);
     r.offset = (key >> 16) & 0xFF;
     r.convid = (key >> 4) & 0x3FF;
@@ -398,7 +424,7 @@ void loadConfig() {
     }
     
     // reg[i].label = strdup("Default Label"); // Placeholder, should be replaced with actual label if available
-    // Store the strRegister in a list or array as needed. This is just an example and will depend on how you want to manage the strRegister structures.
+    // Store the structRegister in a list or array as needed. This is just an example and will depend on how you want to manage the structRegister structures.
     // hp_registers.push_back(r);
   } 
   // File catalogJsonFile = LittleFS.open("/hp/catalog.json", "r");
@@ -444,7 +470,6 @@ void saveConfig() {
   prefs.putInt("mqtt_port", cfg.mqtt_port);
   prefs.putString("mqtt_user", cfg.mqtt_user);
   prefs.putString("mqtt_password", cfg.mqtt_password);
-  prefs.putInt("mqtt_attempts",cfg.mqtt_number_attempts);
   // prefs.putString("mqtt_lastwill", cfg.mqtt_topic_lastwill);
   // prefs.putString("mqtt_pub_read", cfg.mqtt_topic_publ_reading);
   // prefs.putString("mqtt_pub_log", cfg.mqtt_topic_publ_log);
@@ -517,7 +542,6 @@ void restoreLKGconfig() {
   prefs.putString("mqtt_user", cfg.mqtt_user);
   prefs.putString("mqtt_password", cfg.mqtt_password);
   */
-  prefs.putInt("mqtt_attempts",cfg_LKG.mqtt_number_attempts);
   /*
   prefs.putString("mqtt_lastwill", String(MQTTtopicPrefix) + "/" + devIDhex + "/lastwill");
   prefs.putString("mqtt_pub_read", String(MQTTtopicPrefix) + "/" + devIDhex + "/readings");
@@ -581,8 +605,6 @@ JsonDocument configToJson(const ESP32Config& c, const char* type = "current", bo
   if (includeSecrets)
     mqtt["password"] = c.mqtt_password;
   mqtt["buf_size"]  = c.mqtt_buf_size;
-  mqtt["number_attempts"] = c.mqtt_number_attempts;
-
 
   JsonObject hp = o["hp"].to<JsonObject>();
   hp["device_id"] = c.hp_device_id;
@@ -599,11 +621,12 @@ JsonDocument configToJson(const ESP32Config& c, const char* type = "current", bo
   for (uint32_t k : c.hp_keys) {
     JsonObject r = regs.add<JsonObject>();
     char reg[8];
-    snprintf(reg, sizeof(reg), "0x%02X", (unsigned)(k >> 24));
+    structRegister x_reg = regFromKey(k);
+    snprintf(reg, sizeof(reg), "0x%02X", (unsigned)(x_reg.registerID));
     r["reg"]    = String(reg);                              // "0x10", same notation as the definition files
-    r["offset"] = (k >> 16) & 0xFF;
-    r["conv"]   = (k >> 4) & 0x3FF;
-    r["size"]   = k & 0xF;
+    r["offset"] = x_reg.offset;
+    r["conv"]   = x_reg.convid;
+    r["size"]   = x_reg.size;
   }
 
   addDeviceStatus(xJsonConfig);
@@ -640,7 +663,6 @@ void configPrint(ESP32Config x_cfg){
   Serial.printf("mqtt_topic_publ_conf:\t%s\n", x_cfg.mqtt_topic_publ_conf.c_str());
   Serial.printf("mqtt_topic_subs_power:\t%s\n", x_cfg.mqtt_topic_subs_power.c_str());
   Serial.printf("mqtt_topic_subs_config:\t%s\n", x_cfg.mqtt_topic_subs_config.c_str());
-  Serial.printf("mqtt_number_attempts:\t%d\n", x_cfg.mqtt_number_attempts);
 
   // Heat Pump
   Serial.printf("hp_device_id:\t%s\n", x_cfg.hp_device_id.c_str()); // identifier of heat-pump

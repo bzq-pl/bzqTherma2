@@ -5,111 +5,146 @@ PubSubClient MQTTclient(espClient);
 
 void mqttCallback(char *topic, byte *payload, unsigned int length);
 
-bool mqttConnect(){
-  String x_clientId = cfg.device_name + ":" + cfg.hp_device_id.substring(7);
-  JsonDocument x_LWT_payload;
-  struct tm timeinfo;
+bool mqttConnect() {
 
-  // char devMAC[13];
-  // uint8_t mac[6];
-  // WiFi.macAddress(mac);
-  // snprintf(devMAC, 13, "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  String x_clientId, x_server, x_user, x_pwd, x_lwtTopic, x_topicPower, x_topicConfig;
+  uint16_t x_port; int x_bufSize;
+  if (!cfgLock()) {
+    Serial.println("[mqttConnect] cfg lock timeout");
+    xSemaphoreGiveRecursive(xMqttMutex);
+    return false;
+  }
+  x_clientId = cfg.device_name + ":" + cfg.hp_device_id.substring(7);
+  x_server = cfg.mqtt_server;
+  x_port = cfg.mqtt_port;
+  x_user = cfg.mqtt_user;
+  x_pwd = cfg.mqtt_password;
+  x_lwtTopic = cfg.mqtt_topic_lastwill;
+  x_topicPower = cfg.mqtt_topic_subs_power; 
+  x_topicConfig = cfg.mqtt_topic_subs_config;
+  x_bufSize = cfg.mqtt_buf_size;
+  cfgUnlock();
   
-  MQTTclient.setBufferSize(cfg.mqtt_buf_size);
-  MQTTclient.setCallback(mqttCallback);
-  MQTTclient.setKeepAlive(60);
-  MQTTclient.setServer(cfg.mqtt_server.c_str(), cfg.mqtt_port);
+  JsonDocument x_LWT_payload;
+  
+  if (xSemaphoreTakeRecursive(xMqttMutex, pdMS_TO_TICKS(1500)) != pdTRUE) {     // mutex block section
+    Serial.println("[mqttConnect] could not get MQTT mutex");
+    return false;
+  }
+  
+  // Serial.print("[mqttConnect] Connecting to MQTT server...\n");
 
-  Serial.print("[mqttConnect] Connecting to MQTT server...\n");
-
-  int i = 0;
-  int xPingResult;
-
-  while (!MQTTclient.connected())
-  {
+  if (!MQTTclient.connected()) {
     Serial.print("[mqttConnect] Attempting MQTT connection...\n");
-    xPingResult = Ping.ping(cfg.mqtt_server.c_str());
-    Serial.printf("[mqttConnect] ping:%s result:%d\n",  cfg.mqtt_server.c_str(), xPingResult);
-    if (xPingResult == 0)
-      return 0;
+    if (WiFi.status() != WL_CONNECTED) {
+      Serial.printf("[mqttConnect] WiFi not connected!\n");
+      xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
+      return false;
+    }
     addDeviceStatus(x_LWT_payload);
-    /*
-    x_LWT_payload["device"] = cfg.device_name;
-    x_LWT_payload["MAC"] = WiFi.macAddress();
-    x_LWT_payload["version"] = VERSION;
-    x_LWT_payload["UpTime"] = (int64_t)esp_timer_get_time()/1000000;
-    x_LWT_payload["IP"] = WiFi.localIP().toString();
-    x_LWT_payload["Signal"] = WiFi.RSSI();
-    x_LWT_payload["FreeMem"] = ESP.getFreeHeap();
-    x_LWT_payload["connection_time_stamp"] = readLocalTime();
-    */
     x_LWT_payload["status"] = "Offline";
     
     String x_LWT_payload_str;
     serializeJson(x_LWT_payload, x_LWT_payload_str);
     
-    if (MQTTclient.connect(x_clientId.c_str(), cfg.mqtt_user.c_str(), cfg.mqtt_password.c_str(), cfg.mqtt_topic_lastwill.c_str(), 0, true, x_LWT_payload_str.c_str())){
+    if (!MQTTclient.setBufferSize(x_bufSize)) {
+      Serial.printf("[mqttConnect] can't set MQTT buffer size to value %d\n", x_bufSize);
+      TelnetStream.printf("[mqttConnect] can't set MQTT buffer size to value %d\n\r", x_bufSize);
+      xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
+      return false;
+    }
+    MQTTclient.setCallback(mqttCallback);
+    MQTTclient.setKeepAlive(60);
+    MQTTclient.setServer(x_server.c_str(), x_port);
+
+    if (MQTTclient.connect(x_clientId.c_str(), x_user.c_str(), x_pwd.c_str(), x_lwtTopic.c_str(), 0, true, x_LWT_payload_str.c_str())){
       Serial.printf("[mqttConnect] MQTT connected as client %s\n", x_clientId.c_str());
       TelnetStream.printf("[mqttConnect] MQTT connected as client %s\n\r", x_clientId.c_str());
   
       x_LWT_payload["status"] = "Online";
+      x_LWT_payload_str = "";
       serializeJson(x_LWT_payload, x_LWT_payload_str);
-      MQTTclient.publish(cfg.mqtt_topic_lastwill.c_str(), x_LWT_payload_str.c_str(), true);
+      MQTTclient.publish(x_lwtTopic.c_str(), x_LWT_payload_str.c_str(), true);
       
       // Subscribe
-      Serial.printf("[mqttConnect] Subscribe for topic: %s\n", cfg.mqtt_topic_subs_power.c_str());
-      Serial.printf("[mqttConnect] Subscribe for topic: %s\n", cfg.mqtt_topic_subs_config.c_str());
-      TelnetStream.printf("[mqttConnect] Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_power.c_str());
-      TelnetStream.printf("[mqttConnect] Subscribe for topic: %s\n\r", cfg.mqtt_topic_subs_config.c_str());
-
-      MQTTclient.subscribe(cfg.mqtt_topic_subs_power.c_str());
-      MQTTclient.subscribe(cfg.mqtt_topic_subs_config.c_str());
-      return 1;
+      Serial.printf("[mqttConnect] Subscribe for topic: %s ", x_topicPower.c_str());
+      TelnetStream.printf("[mqttConnect] Subscribe for topic: %s ", x_topicPower.c_str());
+      if (!MQTTclient.subscribe(x_topicPower.c_str())) {
+        Serial.printf("failed.\n");
+        TelnetStream.printf("failed.\n\r");
+      } else {
+        Serial.printf("successful.\n");
+        TelnetStream.printf("successful.\n\r");
+      }
+      Serial.printf("[mqttConnect] Subscribe for topic: %s", x_topicConfig.c_str());
+      TelnetStream.printf("[mqttConnect] Subscribe for topic: %s", x_topicConfig.c_str());
+      if (!MQTTclient.subscribe(x_topicConfig.c_str())) {
+        Serial.printf("failed.\n");
+        TelnetStream.printf("failed.\n\r");
+      } else {
+        Serial.printf("successful.\n");
+        TelnetStream.printf("successful.\n\r");
+      }
+      xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
+      return true;
     }
     else{
-      Serial.printf("[mqttConnect] failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
-      TelnetStream.printf("[mqttConnect] failed, rc=%d, try again in 1 seconds\n", MQTTclient.state());
-      delay(1000);
-      if (i++ >= cfg.mqtt_number_attempts) {
-        Serial.printf("[mqttConnect] Tried 10 times, leaving now not connected to MQTT.\n");
-        TelnetStream.printf("[mqttConnect] Tried 10 times, leaving now not connected to MQTT.\n");
-        return 0;
-      }
+      Serial.printf("[mqttConnect] failed, rc=%d\n", MQTTclient.state());
+      TelnetStream.printf("[mqttConnect] failed, rc=%d\n\r", MQTTclient.state());
+      xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
+      return false;
     }
-
   }
-  // execution shouldn't get here. never. if we are here then someting wrong has happend.
-  return 0;
+  Serial.print("[mqttConnect] MQTT connection to server established.\n");
+  xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section 
+  return true;
 }
 
-boolean mqttReconnect(int force_disconnect){
+boolean mqttReconnect(int force_disconnect) {
+  if (xSemaphoreTakeRecursive(xMqttMutex, pdMS_TO_TICKS(5000)) != pdTRUE) {   // mutex block section
+    Serial.println("[mqttReconnect] could not get MQTT mutex");
+    return false;
+  }
+
   Serial.println("[mqttReconnect] start");
   TelnetStream.println("[mqttReconnect] start");
-  if (force_disconnect){
+  if (force_disconnect) {
     Serial.println("[mqttReconnect] Disconnection forced");
     TelnetStream.println("[mqttReconnect] Disconnection forced");
     MQTTclient.disconnect();
   }
-  if (!MQTTclient.connected()){
-    Serial.println("[mqttReconnect] not connceted - reconnecting ...");
-    TelnetStream.println("[mqttReconnect] not connceted - reconnecting ...");
-    return mqttConnect();
+
+  boolean result = true;
+  if (!MQTTclient.connected()) {
+    Serial.println("[mqttReconnect] not connected - reconnecting ...");
+    TelnetStream.println("[mqttReconnect] not connected - reconnecting ...");
+    result = mqttConnect();            // takes the same mutex again - fine, it's recursive
   }
-  else{
-    Serial.println("[mqttReconnect] connceted. leaving.");
-    TelnetStream.println("[mqttReconnect] connceted. leaving.");
-    return false;   //nothing to reconnect - mqtt broker disconnected!!!
+  else {
+    Serial.println("[mqttReconnect] connected. leaving.");
+    TelnetStream.println("[mqttReconnect] connected. leaving.");
   }
+
+  xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
+  return result;
 }
 
-boolean mqttPublish(String x_topic, String x_msg){
+boolean mqttPublish(String x_topic, String x_msg) {
+   if (xSemaphoreTakeRecursive(xMqttMutex, pdMS_TO_TICKS(1500)) != pdTRUE) {   // mutex block section
+    Serial.println("[mqttPublish] could not get MQTT mutex");
+    return false;
+  }
+  boolean result = false;
   if (!MQTTclient.connected())
     mqttConnect();
-  if (MQTTclient.connected()){
-    return MQTTclient.publish(x_topic.c_str(), x_msg.c_str()); 
+  if (MQTTclient.connected())
+    result = MQTTclient.publish(x_topic.c_str(), x_msg.c_str()); 
+  else {
+    Serial.printf("[mqttPublish] failed publish to topic: %s\npayload %s\n", x_topic.c_str(), x_msg.c_str());
+    result = false;
   }
-  else
-    return false;
+  xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
+  return result;
 }
 
 bool validateJsonAtribute(JsonObjectConst o, const char *atributeName, const char* atributeType, String& err){
@@ -160,7 +195,19 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
   Serial.printf("[mqttCallback] Deserialization done :-) !\n");
   TelnetStream.printf("[mqttCallback] Deserialization done :-) !\n\r");
 
-  if (strcmp(topic, cfg.mqtt_topic_subs_power.c_str()) == 0){
+  if (!cfgLock()) {
+    Serial.println("[mqttCallback] cfg lock timeout - topics read");
+    xSemaphoreGiveRecursive(xMqttMutex);
+    return;
+  }
+
+  String x_topic_subs_power = cfg.mqtt_topic_subs_power;
+  String x_topic_subs_config = cfg.mqtt_topic_subs_config;
+
+  cfgUnlock();
+
+  //if (strcmp(topic, cfg.mqtt_topic_subs_power.c_str()) == 0) {
+  if ( x_topic_subs_power == topic) {
     // Reboot
     if (payload_json["command"] == "Reboot" /*&& payload_json["device_id"] == cfg.device_id*/){
       Serial.printf("[mqttCallback] Rebooting in 5 seconds !\n");
@@ -169,14 +216,22 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
       esp_restart();
     }  
   } else
-    if (strcmp(topic, cfg.mqtt_topic_subs_config.c_str()) == 0){
+    if (x_topic_subs_config == topic) {
       // New config arrived
       // check if payload_joson contains all fileds
       
       if (payload_json["command"] == "show" || payload_json.size() == 0){
         // dump current config to JSON: {"currentConfig:" {JSON_with_current_config}, set of standard message footer parameters - like in LWT}
         String strCurCfg;
+        if (!cfgLock()) {
+          Serial.println("[mqttCallback] cfg lock timeout - topics read");
+          xSemaphoreGiveRecursive(xMqttMutex);
+          return;
+        }
+
         serializeJsonPretty(configToJson(cfg), strCurCfg);
+
+        cfgUnlock();
 
         // send current config to MQTT topic cfg.mqtt_topic_publ_conf
         mqttPublish(cfg.mqtt_topic_publ_conf, strCurCfg);
@@ -208,10 +263,6 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
         Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
-      if (!validateJsonAtribute(payload_json["mqtt"].as<JsonObjectConst>(), "number_attempts", "number", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
-        return;
-      };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "device_id", "string", jsonParseError)){
         Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
@@ -236,6 +287,11 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
         Serial.printf("[mqttCallback] Error parsing JSON config message. \"registers\" is not array.\n");
         return;
       };
+      if (!cfgLock()) {
+        Serial.println("[mqttCallback] cfg lock timeout - write config");
+        xSemaphoreGiveRecursive(xMqttMutex);
+        return;
+      }
 
       copy2LKGconfig(); // copy current config Last Knwon Good
 
@@ -248,7 +304,6 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
       cfg.ntp_server2 = payload_json["ntp"]["server2"].as<String>();
 
       cfg.mqtt_buf_size = payload_json["mqtt"]["buf_size"];
-      cfg.mqtt_number_attempts = payload_json["mqtt"]["number_attempts"];
 
       cfg.hp_device_id = payload_json["hp"]["device_id"].as<String>();
       cfg.hp_model = payload_json["hp"]["model"].as<String>();
@@ -287,9 +342,12 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
           break;
         }
 
-        uint32_t key = ((uint32_t)reg << 24) | ((uint32_t)off << 16) | ((uint32_t)conv << 4) | (uint32_t)size;
+        uint32_t key = regKey(reg, off, conv, size);
+        //((uint32_t)reg << 24) | ((uint32_t)off << 16) | ((uint32_t)conv << 4) | (uint32_t)size;
         cfg.hp_keys.push_back(key);
       }
+      cfgUnlock();
+
       saveConfig();
 
       // mark in NVS new configuration as pending 

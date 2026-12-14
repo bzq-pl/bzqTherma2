@@ -16,7 +16,7 @@ void handleConfigMQTTPage();
 void handleConfigHP();
 void handleConfigErase();
 void handleSaveDevice();
-void handleHPDevice();
+void handleSaveHP();
 void handleSaveWiFi();
 void handleSaveMQTT();
 void handleApiDeviceConfig();
@@ -35,7 +35,7 @@ void registerCommonRoutes() {
   server.on("/config-mqtt", handleConfigMQTTPage);
   server.on("/config-erase", handleConfigErase);
   server.on("/save-device", HTTP_POST, handleSaveDevice);
-  server.on("/save-hp", HTTP_POST, handleHPDevice);
+  server.on("/save-hp", HTTP_POST, handleSaveHP);
   server.on("/save-wifi", HTTP_POST, handleSaveWiFi);
   server.on("/save-mqtt", HTTP_POST, handleSaveMQTT);
   server.on("/api/device-config", handleApiDeviceConfig);
@@ -142,8 +142,7 @@ void handleApiMQTTConfig() {
   json += "\"topic_sub_config\":\"" + jsonEscape(cfg.mqtt_topic_subs_config) + "\",";
   json += "\"topic_pub_lastwill\":\"" + jsonEscape(cfg.mqtt_topic_lastwill) + "\",";
   json += "\"topic_pub_readings\":\"" + jsonEscape(cfg.mqtt_topic_publ_reading) + "\",";
-  json += "\"topic_pub_config\":\"" + jsonEscape(cfg.mqtt_topic_publ_conf) + "\",";
-  json += "\"number_attempts\":" + String(cfg.mqtt_number_attempts);
+  json += "\"topic_pub_config\":\"" + jsonEscape(cfg.mqtt_topic_publ_conf) + "\"";
   json += "}";
   Serial.printf("[handleApiMQTTConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
@@ -171,15 +170,24 @@ void handleApiHPConfig() {
 }
 
 void handleSaveDevice() {
-  cfg.device_name = server.arg("device_name");
-  //cfg.device_id = server.arg("device_id").toInt();  // device_id is hidden filed on html page where is storred decimal value of device_id_hex
-  cfg.device_screen_timeout = server.arg("screen_timeout").toInt();
+  String x_name = server.arg("device_name");
+  int x_timeout = server.arg("screen_timeout").toInt();
+  if (!cfgLock()) {
+    Serial.println("[handleSaveDevice] cfg lock timeout");
+    server.send(503, "text/plain", "busy");
+    return;
+  }
+  cfg.device_name = x_name;
+  cfg.device_screen_timeout = x_timeout;
+
+  cfgUnlock();
+
   saveConfig();
   sendFile("/device-saved.html");
   return;
 }
 
-void handleHPDevice() {
+void handleSaveHP() {
     if (!server.hasArg("plain")) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"Missing JSON body\"}");
     return;
@@ -191,72 +199,75 @@ void handleHPDevice() {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
     return;
   }
-  Serial.printf("[handleHPDevice] json: %s\n", server.arg("plain").c_str());
-
-  cfg.hp_device_id = doc["hp_device_id"].as<String>();
-  cfg.hp_model = doc["model"].as<String>();
-  Serial.printf("[handleHPDevice] cfg.hp_model: %s\n", cfg.hp_model.c_str());
-  cfg.hp_rxPin = doc["rxPin"];
-  cfg.hp_txPin = doc["txPin"];
-  cfg.hp_frequency= doc["frequency"];
-  cfg.hp_query_rerty = doc["qry_retry"];
-
-  JsonVariant keys = doc["items"];
-  cfg.hp_keys.clear();
-  cfg.hp_keys.reserve(doc["items"].as<JsonArray>().size());
-  for (JsonVariantConst it : doc["items"].as<JsonArrayConst>())
-    if (it["key"].is<uint32_t>())
-      cfg.hp_keys.push_back(it["key"].as<uint32_t>());
+  Serial.printf("[handleSaveHP] json: %s\n", server.arg("plain").c_str());
   
-  /*
+  // ---------- 1. read and validate everything; cfg is not touched, no lock held ----------
+  if (!doc["hp_device_id"].is<const char*>() || !doc["model"].is<const char*>() ||
+      !doc["rxPin"].is<int>() || !doc["txPin"].is<int>() ||
+      !doc["frequency"].is<int>() || !doc["qry_retry"].is<int>() ||
+      !doc["items"].is<JsonArray>()) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"Missing field or wrong type\"}");
+    return;
+  }
+
+  String x_device_id, x_model;
+  int x_rxPin, x_txPin, x_frequency, x_query_retry;
+  x_device_id   = doc["hp_device_id"].as<String>();
+  x_model       = doc["model"].as<String>();
+  x_rxPin       = doc["rxPin"];
+  x_txPin       = doc["txPin"];
+  x_query_retry = doc["qry_retry"];
+  x_frequency   = doc["frequency"];
+
+  std::vector<uint32_t>    x_keys;
+  std::vector<structRegister> x_registers;
+  std::vector<uint8_t>     x_registryIDs;
   JsonArray keys = doc["items"];
-  Serial.printf("[handleHPDevice] keys.size(): %d\n", keys.size());
-  delete[] cfg.hp_keys;
-  cfg.hp_keys = nullptr;
-  cfg.hp_keys = new uint32_t[keys.size()];
-  size_t index = 0;
-  for (uint32_t val : keys) cfg.hp_keys[index++] = val;
-  */
+  //JsonVariant keys = doc["items"];
+  // x_keys.reserve(items.size());
+  // x_registers.reserve(items.size());
+  x_keys.reserve(keys.size());
+  x_registers.reserve(keys.size());
+  for (JsonObject it : keys) {
+    long reg  = it["reg"]  | -1;
+    long off  = it["off"]  | -1;
+    long conv = it["conv"] | -1;
+    long size = it["size"] | -1;
+    if (reg < 0 || reg > 255 || off < 0 || off > 255 || conv < 0 || conv > 1023 || size < 1 || size > 15) {
+      Serial.printf("[handleSaveHP] bad register definition: reg=%ld off=%ld conv=%ld size=%ld\n", reg, off, conv, size);
+      server.send(400, "application/json", "{\"ok\":false,\"error\":\"Bad register definition\"}");
+      return;                                   // nothing has been changed
+    }
+    structRegister r{};
+    r.registerID = (uint8_t)reg;
+    r.offset     = (uint8_t)off;
+    r.convid     = (uint16_t)conv;
+    r.size       = (uint8_t)size;
+    r.label      = it["label"] | "";
+    x_registers.push_back(r);
+    x_keys.push_back(regKey(reg, off, conv, size));
+    if (std::find(x_registryIDs.begin(), x_registryIDs.end(), r.registerID) == x_registryIDs.end())
+      x_registryIDs.push_back(r.registerID);
+  }
   
-  /*
-  delete[] cfg.hp_registers;
-  cfg.hp_registers = nullptr;
-  cfg.hp_registers = new strRegister[keys.size()];
-  for (size_t i = 0; i < keys.size(); i++) {
-    Serial.printf("%d: %d %d %d %d %s\n", i, keys[i]["reg"].as<int>(), keys[i]["off"].as<int>(), keys[i]["conv"].as<int>(), keys[i]["size"].as<int>(), keys[i]["label"].as<String>().c_str());
-
-    //hp_registers[i] = keys[i];
-    cfg.hp_registers[i].registerID = keys[i]["reg"].as<int>();
-    cfg.hp_registers[i].offest = keys[i]["off"].as<int>();
-    cfg.hp_registers[i].convid = keys[i]["conv"].as<int>();
-    cfg.hp_registers[i].size = keys[i]["size"].as<int>();
-    
-
-    //Serial.println("tu_sadfgh\n");
-    //if (hp_registers[i].label) free(hp_registers[i].label);
-    //Serial.println("tu_werty\n");
-    cfg.hp_registers[i].label = strdup(keys[i]["label"]);
-    Serial.printf("%d: %d %d %d %d %d %s\n", i, cfg.hp_registers[i].registerID, 
-                                                cfg.hp_registers[i].offest,
-                                                cfg.hp_registers[i].convid,
-                                                cfg.hp_registers[i].size, 
-                                                cfg.hp_registers[i].label);
-
+  // ---------- 2. one short locked block: swap everything in ----------
+  if (!cfgLock()) {
+    Serial.println("[handleSaveHP] cfg lock timeout");
+    server.send(503, "text/plain", "busy");
+    return;
   }
-  */
-  hp_registers.clear();  
-  hp_registers.reserve(keys.size());
-  for (size_t i = 0; i < keys.size(); i++) {
-    Serial.printf("%d: ", i);
-    strRegister r{};
-    r.registerID = keys[i]["reg"].as<uint8_t>();
-    r.offset = keys[i]["off"].as<uint8_t>();
-    r.convid = keys[i]["conv"].as<unsigned short>();
-    r.size = keys[i]["size"].as<uint8_t>();
-    r.label = keys[i]["label"] | "";
-    Serial.printf("%d %d %d %d %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
-    hp_registers.push_back(r);
-  }
+
+  cfg.hp_device_id   = std::move(x_device_id); // this is better version of cfg.hp_device_id = x_device_id;
+  cfg.hp_model       = std::move(x_model);     // this is better version of cfg.hp_model = x_model;
+  cfg.hp_rxPin       = x_rxPin;
+  cfg.hp_txPin       = x_txPin;
+  cfg.hp_frequency   = x_frequency;
+  cfg.hp_query_rerty = x_query_retry;
+  cfg.hp_keys        = std::move(x_keys);
+  hp_registers       = std::move(x_registers);
+  registryIDs        = std::move(x_registryIDs);
+
+  cfgUnlock();
 
   saveConfig();
   sendFile("/hp-saved.html");
@@ -267,6 +278,11 @@ void handleHPDevice() {
 void handleSaveWiFi() {
   if (!server.hasArg("ssid") || server.arg("ssid").length() == 0) {
     server.send(400, "text/plain", "Missing SSID");
+    return;
+  }
+  if (!cfgLock()) {
+    Serial.println("[handleSaveWiFi] cfg lock timeout");
+    server.send(503, "text/plain", "busy");
     return;
   }
 
@@ -287,6 +303,7 @@ void handleSaveWiFi() {
     cfg.wifi_dns1     = "";
     cfg.wifi_dns2     = "";
   }
+  cfgUnlock();
 
   saveConfig();
   sendFile("/wifi-saved.html");
@@ -304,11 +321,18 @@ void handleSaveMQTT() {
     return;
   }
 
+  if (!cfgLock()) {
+    Serial.println("[handleSaveMQTT] cfg lock timeout");
+    server.send(503, "text/plain", "busy");
+    return;
+  }
+
   cfg.mqtt_server = server.arg("server");
   cfg.mqtt_port = server.arg("port").toInt();
   cfg.mqtt_user = server.arg("user");
   cfg.mqtt_password = server.arg("pwd");
-  cfg.mqtt_number_attempts = server.arg("number_attempts").toInt();
+
+  cfgUnlock();
 
   saveConfig();
   sendFile("/mqtt-saved.html");

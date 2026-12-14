@@ -40,8 +40,6 @@ button:hover{background:#1a5fc0;}
     <input type="password" id="pwd" name="pwd" autocomplete="new-password">
     <button type="button" class="pw-toggle" onclick="togglePw('pwd', this)">Show</button>
   </div>
-  <label>Number of connections attempts:</label>
-  <input type="number" id="number_attempts" name="number_attempts" value="3">
 
   <p></p>
 
@@ -87,7 +85,6 @@ async function loadCurrentConfig(){
     document.getElementById('topic_pub_lastwill').textContent = data.topic_pub_lastwill;
     document.getElementById('topic_pub_readings').textContent = data.topic_pub_readings;
     document.getElementById('topic_pub_config').textContent = data.topic_pub_config;
-    document.getElementById('number_attempts').value = data.number_attempts;
   } catch (e) {
     // Request failed - leave the field blank.
   }

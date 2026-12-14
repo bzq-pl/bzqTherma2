@@ -31,7 +31,6 @@ boolean loadConfig_LKG() {
   cfg.mqtt_password   = prefs.getString("mqtt_password", "");
   */
   cfg_LKG.mqtt_buf_size   = prefs.getUInt("mqtt_buf_size", 32768);
-  cfg_LKG.mqtt_number_attempts = prefs.getInt("mqtt_attempts",3);
   cfg_LKG.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devMAC + "/lastwill";
   cfg_LKG.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devMAC + "/readings";
   cfg_LKG.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devMAC + "/log";
@@ -59,7 +58,7 @@ boolean loadConfig_LKG() {
     prefs.end();
     return false;
   }
-  //strRegister* reg = new strRegister[hp_keys_len / sizeof(uint32_t)]; // Allocate memory for the strRegister array
+  //structRegister* reg = new structRegister[hp_keys_len / sizeof(uint32_t)]; // Allocate memory for the structRegister array
   
   fillAdditionalInfo(cfg_LKG);
   
@@ -122,7 +121,7 @@ boolean loadConfig_LKG() {
     uint32_t key = cfg_LKG.hp_keys[i];
     Serial.printf("[loadConfig_LKG] handling key number %d with value %d\n", i, cfg_LKG.hp_keys[i]);
 
-    strRegister r{};
+    structRegister r{};
     r.registerID = (key >> 24);
     r.offset = (key >> 16) & 0xFF;
     r.convid = (key >> 4) & 0x3FF;
@@ -161,7 +160,7 @@ boolean loadConfig_LKG() {
     }
     
     // reg[i].label = strdup("Default Label"); // Placeholder, should be replaced with actual label if available
-    // Store the strRegister in a list or array as needed. This is just an example and will depend on how you want to manage the strRegister structures.
+    // Store the structRegister in a list or array as needed. This is just an example and will depend on how you want to manage the structRegister structures.
     hp_registers.push_back(r);
   } 
   // File catalogJsonFile = LittleFS.open("/hp/catalog.json", "r");
@@ -200,7 +199,6 @@ void saveConfig_LKG() {
   prefs.putString("mqtt_user", cfg.mqtt_user);
   prefs.putString("mqtt_password", cfg.mqtt_password);
   */
-  prefs.putInt("mqtt_attempts",cfg_LKG.mqtt_number_attempts);
   /*
   prefs.putString("mqtt_lastwill", String(MQTTtopicPrefix) + "/" + devIDhex + "/lastwill");
   prefs.putString("mqtt_pub_read", String(MQTTtopicPrefix) + "/" + devIDhex + "/readings");
@@ -243,8 +241,6 @@ void copy2LKGconfig(){
   cfg_LKG.ntp_server2 = cfg.ntp_server2;
   cfg_LKG.ntp_tz = cfg.ntp_tz;
   cfg_LKG.device_screen_timeout = cfg.device_screen_timeout;
-
-  cfg_LKG.mqtt_number_attempts = cfg.mqtt_number_attempts;
 
   cfg_LKG.hp_device_id = cfg.hp_device_id;
   cfg_LKG.hp_frequency = cfg.hp_frequency;
