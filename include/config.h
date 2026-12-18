@@ -52,7 +52,6 @@ struct ESP32Config {
   String hp_model;       // Heat pump model
   uint8_t hp_model_id;
   char hp_protocol = 'I';      // Heat pump protocol
-  //uint32_t* hp_keys  = nullptr;
   std::vector<uint32_t> hp_keys;
 };
 ESP32Config cfg;

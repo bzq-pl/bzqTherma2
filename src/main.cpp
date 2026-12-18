@@ -145,7 +145,7 @@ void setup()
     M5.Display.printf("Connected!\nMain page: http://%s\n", WiFi.localIP().toString().c_str());
     M5.Display.println("Connecting to MQTT...");
     mqttConnect();
-    if (MQTTclient.connected())
+    if (mqttIsConnected())
       M5.Display.println("MQTT connected.");
     else
       M5.Display.println("MQTT not connected!");
@@ -209,7 +209,10 @@ void loop()
     esp_restart();
   }
   server.handleClient();
-  MQTTclient.loop();
+  if (xSemaphoreTakeRecursive(xMqttMutex, 0) == pdTRUE) {   // 0 = don't wait: never block the web server or OTA on MQTT
+    MQTTclient.loop();                                      // may call mqttCallback, in this task
+    xSemaphoreGiveRecursive(xMqttMutex);
+  }
   if (captivePortalActive)
     dnsServer.processNextRequest();
   ArduinoOTA.handle();
@@ -272,9 +275,10 @@ void hpLoop(void *)
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
-    x_frequency = cfg.hp_frequency;
-    x_protocol = cfg.hp_protocol;
-    x_retries = cfg.hp_query_rerty;
+    x_frequency   = cfg.hp_frequency;
+    x_protocol    = cfg.hp_protocol;
+    x_retries     = cfg.hp_query_rerty;
+    x_registryIDs = registryIDs;
     cfgUnlock();  
 
     for (size_t i = 0; i < x_registryIDs.size(); i++)
@@ -309,14 +313,14 @@ void hpLoop(void *)
     { // s must contain any readings
       // below function was called only from one place then I moved this code here
       // addSession(std::move(s)); // it makes xReadings.push_back(std::move(s));
-      if (ESP.getFreeHeap() > MIN_FREE_MEM)
-      {
+      if (ESP.getFreeHeap() > MIN_FREE_MEM) {
         // this section must be protected by mutex
-        if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE)
-        {                                    // mutex block section
+        if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) {  // mutex block section
           xReadings.push_back(std::move(s)); // producer
           xSemaphoreGive(xMutex);            // mutex release section
         }
+        else
+          Serial.printf("[hoLoop] Reading session lost due to not locked xMutex!\n");
       }
       else
         Serial.printf("[hpLoop] avialable size of memory below limit (%lu). New reaging not stored in RAM!\n", MIN_FREE_MEM);
@@ -338,6 +342,8 @@ void hpLoop(void *)
          }
        });
      */
+    
+     // below code should be moved to readingsLoop() - now it's only for testing
     if (xReadings.size() > 0)
     {
       xReadings[xReadings.size() - 1].ts = time(NULL);
@@ -362,8 +368,12 @@ void hpLoop(void *)
     //  if (xTask_readingsLoop != NULL)
     //  xTaskNotifyGive(xTask_readingsLoop);
     //
-    Serial.printf("Done. Waiting %ld s...\n", (long)(x_frequency- ((esp_timer_get_time() - xStartLoop) / 1000000)));
-    vTaskDelay(pdMS_TO_TICKS((x_frequency - ((esp_timer_get_time() - xStartLoop) / 1000000)) * 1000));
+    long x_elapsed_s = (long)((esp_timer_get_time() - (int64_t)xStartLoop) / 1000000);
+    long x_wait_s = (long)x_frequency - x_elapsed_s;
+    if (x_wait_s < 1)
+      x_wait_s = 1;
+    Serial.printf("Done. Waiting %ld s...\n", x_wait_s);
+    vTaskDelay(pdMS_TO_TICKS(x_wait_s * 1000));
     // while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){
     //   delay(500);
     // }
@@ -378,17 +388,24 @@ void readingsLoop(void *)
 
   for (;;)
   {
+    size_t xDequeSize;
+    if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { 
+      xDequeSize = xReadings.size();
+      xSemaphoreGive(xMutex); // mutex release section
+    }
+    else 
+      xDequeSize = 0;
+
     Serial.printf("[readingsLoop] Strating. Available stack: %u B\n", uxTaskGetStackHighWaterMark(NULL));
-    Serial.printf("[readingsLoop] number of redings to process: %d\n", xReadings.size());
+    Serial.printf("[readingsLoop] number of redings to process: %u\n", xDequeSize);
 
     // vTaskDelay(pdMS_TO_TICKS(10 * 1000));  // replace this line by dequeue reagins and sending them to MQTT
-    size_t xDequeSize = xReadings.size();
+    
     for (int i = 0; i < xDequeSize; i++)
     {
       bool got = false;
       ReadingSession s;
-      if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE)
-      { // mutex block section
+      if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
         if (!xReadings.empty())
         {
           s = std::move(xReadings.front());
@@ -397,8 +414,7 @@ void readingsLoop(void *)
         }
         xSemaphoreGive(xMutex); // mutex release section
       }
-      if (got)
-      {
+      if (got) {
         // here goes real proces of reading consumed from queue
         std::time_t raw_time = static_cast<std::time_t>(s.ts);
         std::tm *xTimeStamp = localtime(&raw_time);
@@ -409,43 +425,37 @@ void readingsLoop(void *)
 
         // Check if MQTT conection works. if not then let's try to reconnect.
         // If reconnection fail then send to MQTT will be not executed
-        if (!MQTTclient.connected())
-        {
-          mqttConnect(); // one attempt per interval
-        }
-        if (!MQTTclient.connected())
-        {
+        if (!(mqttIsConnected() || mqttConnect())) {  // this if calls mqttIsConnected() first and if returns false
+                                                      // then it tries to call mqttConnect()
           // here I need to put back to deque the s Readings because it's taken from deque but there is not MQTT connection
-          if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE)
-          { // mutex block section
+          if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { 
+            // mutex block section
+          
+            xSemaphoreGive(xMutex); // mutex release section
           }
-          xSemaphoreGive(xMutex); // mutex release section
         }
-
         continue;
       }
       // if execution is here then we are connected and we can send
     }
-  }
-  // how many fullseconds left to next readingsLoop cycle 60 sekund
-  TickType_t xElapsed = xTaskGetTickCount() - xLastWakeTime;
-  TickType_t xTimeToSleep = (xElapsed < xFrequency) ? (xFrequency - xElapsed) : 0;
+  
+    // how many fullseconds left to next readingsLoop cycle 60 sekund
+    TickType_t xElapsed = xTaskGetTickCount() - xLastWakeTime;
+    TickType_t xTimeToSleep = (xElapsed < xFrequency) ? (xFrequency - xElapsed) : 0;
 
-  // Czekaj pozostały czas (50 s) LUB obudź natychmiast przez xTaskNotifyGive()
-  if (ulTaskNotifyTake(pdTRUE, xTimeToSleep) > 0)
-  {
-    Serial.printf("[readingsLoop] awake signal arrived and task was resumed\n");
-    xLastWakeTime = xTaskGetTickCount();
-  }
-  else
-  {
-    Serial.printf("[readingsLoop] timeout passed and Task will be now executed according to its frequency\n");
-    if (xElapsed < xFrequency)
-      xLastWakeTime = xLastWakeTime + xFrequency;
-    else
+    // Czekaj pozostały czas (50 s) LUB obudź natychmiast przez xTaskNotifyGive()
+    if (ulTaskNotifyTake(pdTRUE, xTimeToSleep) > 0) {
+      Serial.printf("[readingsLoop] awake signal arrived and task was resumed\n");
       xLastWakeTime = xTaskGetTickCount();
+    }
+    else {
+      Serial.printf("[readingsLoop] timeout passed and Task will be now executed according to its frequency\n");
+      if (xElapsed < xFrequency)
+        xLastWakeTime = xLastWakeTime + xFrequency;
+      else
+        xLastWakeTime = xTaskGetTickCount();
+    }
   }
-
   // xTaskDelayUntil(&xLastWakeTime, xFrequency);    // wait for next iteration of task
 }
 
@@ -669,7 +679,7 @@ void bootGuard()
 
 void bootGuardLoop()
 { // call from loop()
-  if (!stableHandled && millis() > STABLE_MS && MQTTclient.connected())
+  if (!stableHandled && millis() > STABLE_MS && mqttIsConnected(0))
   {
     Serial.printf("[bootGuardLoop] timeout for config stabilization passed. Reseting boot count and clearing 'pending' flag.\n");
     stableHandled = true;
@@ -683,7 +693,7 @@ void bootGuardLoop()
 
 void addDeviceStatus(JsonObject dst)
 {
-  if (cfgLock()) {                 // lock take
+  if (cfgLock(pdMS_TO_TICKS(100))) {                 // lock take
     dst["device"] = cfg.device_name;
     cfgUnlock();                    // <-- released here
   }
