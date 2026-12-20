@@ -108,7 +108,8 @@ void listFullNVS(){
     nvs_entry_info_t info;
     nvs_entry_info(it, &info); // Pobranie szczegółów o aktualnym wpisie
     
-    // Serial.printf("[%d] Grupa (Namespace): %-15s | Klucz (Key): %-15s | Typ danych: ", ++count, info.namespace_name, info.key);
+    
+    Serial.printf("[%d] Grupa (Namespace): %-15s | Klucz (Key): %-15s | Typ danych: ", ++count, info.namespace_name, info.key);
     
     // Rozpoznawanie typu danych zapisanego pod kluczem
     switch (info.type) {
@@ -124,7 +125,8 @@ void listFullNVS(){
       case NVS_TYPE_BLOB: Serial.println("Blob / Dane binarne"); break;
       default:            Serial.println("Nieznany"); break;
     }
-    
+  
+
     // Przejście do kolejnego elementu w pamięci NVS
     it = nvs_entry_next(it);
   }

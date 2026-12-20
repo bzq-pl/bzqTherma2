@@ -123,7 +123,7 @@ void setup()
   M5.Display.setTextSize(2);
   M5.Display.println("M5 booting ....");
 
-  listFullNVS();
+  //listFullNVS();
   loadConfig();
 
   hpSerial.begin(9600, SERIAL_CONFIG, cfg.hp_rxPin, cfg.hp_txPin);
@@ -301,16 +301,20 @@ void hpLoop(void *)
       if (n > 0)
         s.registers.push_back({x_registryIDs[i], std::vector<uint8_t>(buff, buff + n)});
 
+// below code is dedicated for docoding read values shoul be moved to readingsLoop()
+/*
       unsigned char receivedRegistryID = x_protocol == 'S' ? buff[0] : buff[1];
       if (x_registryIDs[i] == receivedRegistryID) // if replied registerID is coherent with the command
       {
-        // converter.readRegistryValues(buff, cfg.hp_protocol); //process all values from the register
-        // updateValues(x_registryIDs[i]);       //add read value to JSON message
+        converter.readRegistryValues(buff, cfg.hp_protocol); //process all values from the register
+        updateValues(x_registryIDs[i]);       //add read value to JSON message
       }
+*/
       //}
     }
-    if (!s.registers.empty())
-    { // s must contain any readings
+
+    if (!s.registers.empty()) {
+      // s must contain any readings
       // below function was called only from one place then I moved this code here
       // addSession(std::move(s)); // it makes xReadings.push_back(std::move(s));
       if (ESP.getFreeHeap() > MIN_FREE_MEM) {
@@ -343,7 +347,7 @@ void hpLoop(void *)
        });
      */
     
-     // below code should be moved to readingsLoop() - now it's only for testing
+    // below code should be moved to readingsLoop() - now it's only for debuging
     if (xReadings.size() > 0)
     {
       xReadings[xReadings.size() - 1].ts = time(NULL);
@@ -401,42 +405,37 @@ void readingsLoop(void *)
 
     // vTaskDelay(pdMS_TO_TICKS(10 * 1000));  // replace this line by dequeue reagins and sending them to MQTT
     
-    for (int i = 0; i < xDequeSize; i++)
+    for (;;)
     {
+      // 1. online check BEFORE popping
+        if (!(mqttIsConnected() || mqttConnect())) {  // this "if" calls mqttIsConnected() first and if returns false
+                                                      // then it tries to call mqttConnect()
+        // offline: leave the deque alone (or flush part of it to SD here)
+        break;
+      }
+
+      // 2. pop_front - get oldest record
       bool got = false;
       ReadingSession s;
       if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
-        if (!xReadings.empty())
-        {
+        if (!xReadings.empty()) {
           s = std::move(xReadings.front());
           xReadings.pop_front();
           got = true;
         }
         xSemaphoreGive(xMutex); // mutex release section
       }
-      if (got) {
-        // here goes real proces of reading consumed from queue
-        std::time_t raw_time = static_cast<std::time_t>(s.ts);
-        std::tm *xTimeStamp = localtime(&raw_time);
-        char strTimeStamp[20];
-        strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%d %H:%M:%S", xTimeStamp);
+      if (!got) break;
+      
+      // here goes real proces of reading consumed from queue
+      std::time_t raw_time = static_cast<std::time_t>(s.ts);
+      std::tm *xTimeStamp = localtime(&raw_time);
+      char strTimeStamp[20];
+      strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%d %H:%M:%S", xTimeStamp);
 
-        Serial.printf("[readingsLoop] Dequeued reading record time_stamp: %s number of registers: %d\n", strTimeStamp, s.registers.size());
+      Serial.printf("[readingsLoop] Dequeued reading record time_stamp: %s number of registers: %u\n", strTimeStamp, (unsigned)s.registers.size());
 
-        // Check if MQTT conection works. if not then let's try to reconnect.
-        // If reconnection fail then send to MQTT will be not executed
-        if (!(mqttIsConnected() || mqttConnect())) {  // this if calls mqttIsConnected() first and if returns false
-                                                      // then it tries to call mqttConnect()
-          // here I need to put back to deque the s Readings because it's taken from deque but there is not MQTT connection
-          if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { 
-            // mutex block section
-          
-            xSemaphoreGive(xMutex); // mutex release section
-          }
-        }
-        continue;
-      }
-      // if execution is here then we are connected and we can send
+      
     }
   
     // how many fullseconds left to next readingsLoop cycle 60 sekund
