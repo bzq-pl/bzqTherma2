@@ -218,7 +218,7 @@ void loop()
   ArduinoOTA.handle();
 }
 
-void generateJsonReadings(JsonArray xArray, ReadingSession session)
+int generateJsonReadings(JsonArray xArray, ReadingSession session)
 {
   
   // JsonArray xReturn;
@@ -230,7 +230,7 @@ void generateJsonReadings(JsonArray xArray, ReadingSession session)
 
   if (!cfgLock()) {
     Serial.println("[generateJsonReadings] cfg lock timeout");
-    return;
+    return 0;
   }
   // Serial.printf("[generateJsonReadings] session.registers.size():%d\n", session.registers.size());
   for (int i = 0; i < session.registers.size(); i++) {
@@ -252,6 +252,7 @@ void generateJsonReadings(JsonArray xArray, ReadingSession session)
     }
   }
   cfgUnlock();
+  return 1;
 }
 
 void hpLoop(void *)
@@ -301,7 +302,7 @@ void hpLoop(void *)
       if (n > 0)
         s.registers.push_back({x_registryIDs[i], std::vector<uint8_t>(buff, buff + n)});
 
-// below code is dedicated for docoding read values shoul be moved to readingsLoop()
+// below code is dedicated for decoding read values shoul be moved to readingsLoop()
 /*
       unsigned char receivedRegistryID = x_protocol == 'S' ? buff[0] : buff[1];
       if (x_registryIDs[i] == receivedRegistryID) // if replied registerID is coherent with the command
@@ -348,6 +349,7 @@ void hpLoop(void *)
      */
     
     // below code should be moved to readingsLoop() - now it's only for debuging
+    /*
     if (xReadings.size() > 0)
     {
       xReadings[xReadings.size() - 1].ts = time(NULL);
@@ -357,7 +359,7 @@ void hpLoop(void *)
       JsonDocument doc;
       JsonArray xReadRegisters = doc["registers"].to<JsonArray>();
       ;
-      generateJsonReadings(xReadRegisters, /*s*/ xReadings.back());
+      generateJsonReadings(xReadRegisters,  xReadings.back());
       std::time_t raw_time = static_cast<std::time_t>(xReadings.back().ts);
       std::tm *xTimeStamp = localtime(&raw_time);
       char strTimeStamp[20];
@@ -367,6 +369,7 @@ void hpLoop(void *)
       serializeJsonPretty(doc, Serial);
       Serial.println();
     }
+    */
 
     // to wake-up readingLoop function before it runs according to its schedule use below code
     //  if (xTask_readingsLoop != NULL)
@@ -417,10 +420,12 @@ void readingsLoop(void *)
       // 2. pop_front - get oldest record
       bool got = false;
       ReadingSession s;
+      String x_topic_publ_reading;
       if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
         if (!xReadings.empty()) {
           s = std::move(xReadings.front());
-          xReadings.pop_front();
+          x_topic_publ_reading = cfg.mqtt_topic_publ_reading;
+          //xReadings.pop_front();
           got = true;
         }
         xSemaphoreGive(xMutex); // mutex release section
@@ -432,6 +437,36 @@ void readingsLoop(void *)
       std::tm *xTimeStamp = localtime(&raw_time);
       char strTimeStamp[20];
       strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%d %H:%M:%S", xTimeStamp);
+
+      // generate JSON document with Array holding values of registers
+      JsonDocument doc;
+      JsonArray xReadRegisters = doc["registers"].to<JsonArray>();
+      
+      if (generateJsonReadings(xReadRegisters, s)) {
+        doc["timestamp"] = strTimeStamp;
+        addDeviceStatus(doc);
+        String strJsonDoc;
+        serializeJsonPretty(doc, strJsonDoc);
+        // debug Serialiation
+        Serial.printf("[readingsLoop] Generated JSON ready to send to MQTT:\n%s\n", strJsonDoc.c_str());
+        // send to MQTT
+        if (mqttPublish(x_topic_publ_reading, strJsonDoc))   // if publish susess then we remove it from queue
+          // below is section removing just sent record. It's important to remove it to avoid 
+          if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
+            xReadings.pop_front();
+            xSemaphoreGive(xMutex); // mutex release section
+          }
+          else
+          ; // I don't care here in the code if s record is removed from xReadings
+            // if it's not removed and record will be re-sent to MQTT then
+            // such doubled record will be identified in db
+        else
+          Serial.printf("[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n", doc["device"], doc["MAC"], doc["timestamp"]);
+
+
+  
+      }
+
 
       Serial.printf("[readingsLoop] Dequeued reading record time_stamp: %s number of registers: %u\n", strTimeStamp, (unsigned)s.registers.size());
 

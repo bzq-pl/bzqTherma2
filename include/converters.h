@@ -55,12 +55,12 @@ public:
 */
 
     // Extract all values from the registry data response
-  int n_readRegistryValues(JsonArray xRreadings, unsigned char *data, unsigned char protocol) {
+  int n_readRegistryValues(JsonArray xJsonRreadings, unsigned char *data, unsigned char protocol) {
     if (protocol == 'S')
       // Registry ID is first byte
-      return bzq_readRegistryValues(xRreadings, data[0], data, 1);
+      return bzq_readRegistryValues(xJsonRreadings, data[0], data, 1);
     else
-      return bzq_readRegistryValues(xRreadings, data[1], data, 3);
+      return bzq_readRegistryValues(xJsonRreadings, data[1], data, 3);
   }
 /*. void readRegistryValues(char registryID, unsigned char *data, unsigned int offset)
     {
@@ -78,7 +78,7 @@ public:
     }
 */    
   
-  int bzq_readRegistryValues(JsonArray xReadings, char registryID, unsigned char *data, unsigned int offset) {
+  int bzq_readRegistryValues(JsonArray xJsonRreadings, char registryID, unsigned char *data, unsigned int offset) {
     // Serial.printf("For registry %d, we have these labels:\n", registryID);
     int num = 0;
     JsonObject obj;
@@ -94,7 +94,7 @@ public:
     // Serial.printf("[bzq_readRegistryValues] Start for registryID: 0x%02x, offset: %d; hp_registers.size(): %d\n",registryID, offset, hp_registers.size());
     for (int i = 0; i < hp_registers.size(); i++) {
       if (hp_registers[i].registerID == registryID) {
-        obj = xReadings.add<JsonObject>();
+        obj = xJsonRreadings.add<JsonObject>();
         if (obj.isNull())
           continue;;           // out of memory
 
