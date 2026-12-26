@@ -26,12 +26,16 @@ void setupOTA(const char* nameprefix) {
 
   delete[] fullhostname;
   
-
+/*
   // Wait for connection
   while (WiFi.waitForConnectResult() != WL_CONNECTED) {
     Serial.println("[setupOTA]:Connection Failed! Rebooting...");
     delay(5000);
     ESP.restart();
+  }
+*/
+  if (WiFi.waitForConnectResult() != WL_CONNECTED) {
+    return;
   }
   // Port defaults to 3232
   // ArduinoOTA.setPort(3232); // Use 8266 port if you are working in Sloeber IDE, it is fixed there and not adjustable
