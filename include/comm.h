@@ -81,7 +81,7 @@ int queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
     prep[3] = 0;
     queryLength = 3;
   }
-  Serial.printf("[queryRegistryUnLocked]:Querying register 0x%02x... ", regID);
+  bzqPrintf(LOG_INFO,"[queryRegistryUnLocked]:Querying register 0x%02x... ", regID);
   //Sending command to serial
   hpSerial.flush(SERIAL_FLUSH_TX_ONLY); //Prevent possible pending info on the read
   hpSerial.write((uint8_t*) prep, queryLength);
@@ -106,7 +106,7 @@ int queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
       if (len == 2 && buffer[0] == 0x15 && buffer[1] == 0xea)
       {
         // HP didn't understand the command
-        Serial.printf("Error 0x15 0xEA returned from HP\n");
+        bzqPrintf(LOG_INFO,"Error 0x15 0xEA returned from HP\n");
         delay(500);
         return -1;
       }
@@ -116,11 +116,11 @@ int queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
   {
     if (len == 0)
     {
-      Serial.printf("Time out! Check connection\n");
+      bzqPrintf(LOG_INFO,"Time out! Check connection\n");
     }
     else
     {
-      Serial.printf("ERR: Time out on register 0x%02x! got %d/%d bytes\n", regID, len, replyLen);
+      bzqPrintf(LOG_INFO,"ERR: Time out on register 0x%02x! got %d/%d bytes\n", regID, len, replyLen);
       logBuffer(buffer, len);
     }
     //delay(500);
@@ -129,13 +129,13 @@ int queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
   logBuffer(buffer, len);
   if (getCRC(buffer, len - 1) != buffer[len - 1])
   {
-    Serial.printf("ERROR: Wrong CRC on register 0x%02x. Calculated 0x%2x but got 0x%2x\nBuffer: ",regID, getCRC(buffer, len - 1), buffer[len - 1]);
+    bzqPrintf(LOG_INFO,"ERROR: Wrong CRC on register 0x%02x. Calculated 0x%2x but got 0x%2x\nBuffer: ",regID, getCRC(buffer, len - 1), buffer[len - 1]);
     logBuffer(buffer,len);
     return -1;
   }
   else
   {
-    Serial.println(".. CRC OK!");
+    bzqPrintf(LOG_INFO, ".. CRC OK!\n");
     return len;
   }
 }

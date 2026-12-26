@@ -20,7 +20,7 @@ bool mqttConnect() {
   String x_clientId, x_server, x_user, x_pwd, x_lwtTopic, x_topicPower, x_topicConfig;
   uint16_t x_port; int x_bufSize;
   if (!cfgLock()) {
-    Serial.println("[mqttConnect] cfg lock timeout");
+    bzqPrintf(LOG_DEBUG, "[mqttConnect] xCfgMutex ERROR: lock timeout\n");
     // xSemaphoreGiveRecursive(xMqttMutex);
     return false;
   }
@@ -38,7 +38,7 @@ bool mqttConnect() {
   JsonDocument x_LWT_payload;
   
   if (xSemaphoreTakeRecursive(xMqttMutex, pdMS_TO_TICKS(1500)) != pdTRUE) {     // mutex block section
-    Serial.println("[mqttConnect] could not get MQTT mutex");
+    bzqPrintf(LOG_DEBUG, "[mqttConnect] xMqttMutex ERROR: ould not get MQTT mutex\n");
     return false;
   }
   
@@ -58,8 +58,7 @@ bool mqttConnect() {
     serializeJson(x_LWT_payload, x_LWT_payload_str);
     
     if (!MQTTclient.setBufferSize(x_bufSize)) {
-      Serial.printf("[mqttConnect] can't set MQTT buffer size to value %d\n", x_bufSize);
-      TelnetStream.printf("[mqttConnect] can't set MQTT buffer size to value %d\n\r", x_bufSize);
+      bzqPrintf(LOG_INFO,"[mqttConnect] can't set MQTT buffer size to value %d\n", x_bufSize);
       xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
       return false;
     }
@@ -69,8 +68,7 @@ bool mqttConnect() {
     MQTTclient.setServer(s_server.c_str(), x_port);
 
     if (MQTTclient.connect(x_clientId.c_str(), x_user.c_str(), x_pwd.c_str(), x_lwtTopic.c_str(), 0, true, x_LWT_payload_str.c_str())){
-      Serial.printf("[mqttConnect] MQTT connected as client %s\n", x_clientId.c_str());
-      TelnetStream.printf("[mqttConnect] MQTT connected as client %s\n\r", x_clientId.c_str());
+      bzqPrintf(LOG_INFO,"[mqttConnect] MQTT connected as client %s\n", x_clientId.c_str());
   
       x_LWT_payload["status"] = "Online";
       x_LWT_payload_str = "";
@@ -78,30 +76,30 @@ bool mqttConnect() {
       MQTTclient.publish(x_lwtTopic.c_str(), x_LWT_payload_str.c_str(), true);
       
       // Subscribe
-      Serial.printf("[mqttConnect] Subscribe for topic: %s ", x_topicPower.c_str());
-      TelnetStream.printf("[mqttConnect] Subscribe for topic: %s ", x_topicPower.c_str());
+      bzqPrintf(LOG_INFO,"[mqttConnect] Subscribe for topic: %s ", x_topicPower.c_str());
+      // TelnetStream.printf("[mqttConnect] Subscribe for topic: %s ", x_topicPower.c_str());
       if (!MQTTclient.subscribe(x_topicPower.c_str())) {
-        Serial.printf("failed.\n");
-        TelnetStream.printf("failed.\n\r");
+        bzqPrintf(LOG_INFO,"failed.\n");
+        // TelnetStream.printf("failed.\n\r");
       } else {
-        Serial.printf("successful.\n");
-        TelnetStream.printf("successful.\n\r");
+        bzqPrintf(LOG_INFO,"successful.\n");
+        // TelnetStream.printf("successful.\n\r");
       }
-      Serial.printf("[mqttConnect] Subscribe for topic: %s", x_topicConfig.c_str());
-      TelnetStream.printf("[mqttConnect] Subscribe for topic: %s", x_topicConfig.c_str());
+      bzqPrintf(LOG_INFO,"[mqttConnect] Subscribe for topic: %s", x_topicConfig.c_str());
+      // TelnetStream.printf("[mqttConnect] Subscribe for topic: %s", x_topicConfig.c_str());
       if (!MQTTclient.subscribe(x_topicConfig.c_str())) {
-        Serial.printf("failed.\n");
-        TelnetStream.printf("failed.\n\r");
+        bzqPrintf(LOG_INFO,"failed.\n");
+        // TelnetStream.printf("failed.\n\r");
       } else {
-        Serial.printf("successful.\n");
-        TelnetStream.printf("successful.\n\r");
+        bzqPrintf(LOG_INFO,"successful.\n");
+        // TelnetStream.printf("successful.\n\r");
       }
       xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
       return true;
     }
     else{
       Serial.printf("[mqttConnect] failed, rc=%d\n", MQTTclient.state());
-      TelnetStream.printf("[mqttConnect] failed, rc=%d\n\r", MQTTclient.state());
+      // TelnetStream.printf("[mqttConnect] failed, rc=%d\n\r", MQTTclient.state());
       xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
       return false;
     }
@@ -113,27 +111,23 @@ bool mqttConnect() {
 
 boolean mqttReconnect(int force_disconnect) {
   if (xSemaphoreTakeRecursive(xMqttMutex, pdMS_TO_TICKS(5000)) != pdTRUE) {   // mutex block section
-    Serial.println("[mqttReconnect] could not get MQTT mutex");
+    bzqPrintf(LOG_DEBUG, "[mqttReconnect] xMqttMutex ERROR: could not get MQTT mutex\n");
     return false;
   }
 
-  Serial.println("[mqttReconnect] start");
-  TelnetStream.println("[mqttReconnect] start");
+  bzqPrintf(LOG_DEBUG, "[mqttReconnect] start\n");
   if (force_disconnect) {
-    Serial.println("[mqttReconnect] Disconnection forced");
-    TelnetStream.println("[mqttReconnect] Disconnection forced");
+    bzqPrintf(LOG_DEBUG, "[mqttReconnect] Disconnection forced\n");
     MQTTclient.disconnect();
   }
 
   boolean result = true;
   if (!MQTTclient.connected()) {
-    Serial.println("[mqttReconnect] not connected - reconnecting ...");
-    TelnetStream.println("[mqttReconnect] not connected - reconnecting ...");
+    Serial.printf("[mqttReconnect] not connected - reconnecting ...\n");
     result = mqttConnect();            // takes the same mutex again - fine, it's recursive
   }
   else {
-    Serial.println("[mqttReconnect] connected. leaving.");
-    TelnetStream.println("[mqttReconnect] connected. leaving.");
+    bzqPrintf(LOG_DEBUG, "[mqttReconnect] connected. leaving.\n");
   }
 
   xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
@@ -142,7 +136,7 @@ boolean mqttReconnect(int force_disconnect) {
 
 boolean mqttPublish(String x_topic, String x_msg) {
    if (xSemaphoreTakeRecursive(xMqttMutex, pdMS_TO_TICKS(1500)) != pdTRUE) {   // mutex block section
-    Serial.println("[mqttPublish] could not get MQTT mutex");
+    bzqPrintf(LOG_DEBUG, "[mqttPublish] xMqttMutex ERROR: could not get MQTT mutex\n");
     return false;
   }
   boolean result = false;
@@ -151,7 +145,7 @@ boolean mqttPublish(String x_topic, String x_msg) {
   if (MQTTclient.connected())
     result = MQTTclient.publish(x_topic.c_str(), x_msg.c_str()); 
   else {
-    Serial.printf("[mqttPublish] failed publish to topic: %s\npayload %s\n", x_topic.c_str(), x_msg.c_str());
+    bzqPrintf(LOG_INFO,"[mqttPublish] failed publish to topic: %s\npayload %s\n", x_topic.c_str(), x_msg.c_str());
     result = false;
   }
   xSemaphoreGiveRecursive(xMqttMutex);  // mutex release section
@@ -188,26 +182,26 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
   JsonDocument payload_json;
   String messageTemp;  
 
-  Serial.printf("[mqttCallback] Message arrived on topic: %s\n", topic);
-  TelnetStream.printf("[mqttCallback] Message arrived on topic: %s\n\r", topic);
+  bzqPrintf(LOG_INFO,"[mqttCallback] Message arrived on topic: %s\n", topic);
+  // TelnetStream.printf("[mqttCallback] Message arrived on topic: %s\n\r", topic);
 
   for (int i = 0; i < length; i++)
     messageTemp += (char)payload[i];
 
-  Serial.printf("[mqttCallback] payload: %s\n", messageTemp.c_str());
-  TelnetStream.printf("[mqttCallback] payload: %s\n\r", messageTemp.c_str());
+  bzqPrintf(LOG_INFO,"[mqttCallback] payload: %s\n", messageTemp.c_str());
+  // TelnetStream.printf("[mqttCallback] payload: %s\n\r", messageTemp.c_str());
  
   DeserializationError error = deserializeJson(payload_json, payload, length);
   if (error){
-    Serial.printf("[mqttCallback] Deserialization failed. Error: %s\n", error.c_str());
-    TelnetStream.printf("[mqttCallback] Deserialization failed. Error: %s\n\r", error.c_str());
+    bzqPrintf(LOG_INFO,"[mqttCallback] Deserialization failed. Error: %s\n", error.c_str());
+    // TelnetStream.printf("[mqttCallback] Deserialization failed. Error: %s\n\r", error.c_str());
     return;
   }
-  Serial.printf("[mqttCallback] Deserialization done :-) !\n");
-  TelnetStream.printf("[mqttCallback] Deserialization done :-) !\n\r");
+  bzqPrintf(LOG_INFO,"[mqttCallback] Deserialization done :-) !\n");
+  // TelnetStream.printf("[mqttCallback] Deserialization done :-) !\n\r");
 
   if (!cfgLock()) {
-    Serial.println("[mqttCallback] cfg lock timeout - topics read");
+    bzqPrintf(LOG_DEBUG, "[mqttCallback] xCfgMutex ERROR: lock timeout - topics read\n");
     //xSemaphoreGiveRecursive(xMqttMutex);
     return;
   }
@@ -221,8 +215,8 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
   if ( x_topic_subs_power == topic) {
     // Reboot
     if (payload_json["command"] == "Reboot" /*&& payload_json["device_id"] == cfg.device_id*/){
-      Serial.printf("[mqttCallback] Rebooting in 5 seconds !\n");
-      TelnetStream.printf("[mqttCallback] Rebooting in 5 seconds :-) !\n\r");
+      bzqPrintf(LOG_INFO,"[mqttCallback] Rebooting in 5 seconds !\n");
+      // TelnetStream.printf("[mqttCallback] Rebooting in 5 seconds :-) !\n\r");
       delay(5000);
       esp_restart();
     }  
@@ -235,7 +229,7 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
         // dump current config to JSON: {"currentConfig:" {JSON_with_current_config}, set of standard message footer parameters - like in LWT}
         String strCurCfg;
         if (!cfgLock()) {
-          Serial.println("[mqttCallback] cfg lock timeout - config read");
+          bzqPrintf(LOG_DEBUG, "[mqttCallback] xCfgMutex ERROR: lock timeout - config read\n");
           // xSemaphoreGiveRecursive(xMqttMutex);
           return;
         }
@@ -253,51 +247,51 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
 
       String jsonParseError = "OK";
       if (!validateJsonAtribute(payload_json.as<JsonObjectConst>(), "device_name", "string", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json.as<JsonObjectConst>(), "device_screen_timeout", "number", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["ntp"].as<JsonObjectConst>(), "tz", "string", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["ntp"].as<JsonObjectConst>(), "server1", "string", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
      if (!validateJsonAtribute(payload_json["ntp"].as<JsonObjectConst>(), "server2", "string", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["mqtt"].as<JsonObjectConst>(), "buf_size", "number", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "device_id", "string", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "frequency", "number", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "model", "string", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "rx_pin", "number", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!validateJsonAtribute(payload_json["hp"].as<JsonObjectConst>(), "tx_pin", "number", jsonParseError)){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. %s\n", jsonParseError.c_str());
         return;
       };
       if (!payload_json["hp"]["registers"].is<JsonArrayConst>()){
-        Serial.printf("[mqttCallback] Error parsing JSON config message. \"registers\" is not array.\n");
+        bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. \"registers\" is not array.\n");
         return;
       };
       std::vector<uint32_t>    x_keys;
@@ -319,19 +313,19 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
         long size = xItem["size"]   | -1;
 
         if (reg < 0 || reg > 255){
-          Serial.printf("[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad reg.\n");
+          bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad reg.\n");
           return; 
         }
         if (off < 0 || off > 255){
-          Serial.printf("[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad offset.\n");
+          bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad offset.\n");
           return;
         }
         if (conv < 0 || conv > 1023){
-          Serial.printf("[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad conv.\n");
+          bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad conv.\n");
           return;
         }
         if (size < 1 || size > 15){
-          Serial.printf("[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad size.\n");
+          bzqPrintf(LOG_INFO,"[mqttCallback] Error parsing JSON config message. inside \"registers\" is bad size.\n");
           return;
         }
 
@@ -355,7 +349,7 @@ void mqttCallback(char *topic, byte *payload, unsigned int length){
       copy2LKGconfig(); // copy current config Last Knwon Good
 
       if (!cfgLock()) {
-        Serial.println("[mqttCallback] cfg lock timeout - write config");
+        bzqPrintf(LOG_DEBUG, "[mqttCallback] xCfgMutex ERROR: lock timeout - write config\n");
         // xSemaphoreGiveRecursive(xMqttMutex);
         return;
       }

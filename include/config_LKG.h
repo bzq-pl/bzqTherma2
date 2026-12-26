@@ -45,7 +45,7 @@ boolean loadConfig_LKG() {
   cfg_LKG.hp_rxPin = prefs.getInt("hp_rxPin");
   cfg_LKG.hp_txPin = prefs.getInt("hp_txPin");
   size_t hp_keys_len = prefs.getBytesLength("hp_keys");
-  Serial.printf("[loadConfig_LKG] hp_keys_len = %d\t #items = %d\n", hp_keys_len, hp_keys_len / sizeof(uint32_t));
+  bzqPrintf(LOG_INFO,"[loadConfig_LKG] hp_keys_len = %d\t #items = %d\n", hp_keys_len, hp_keys_len / sizeof(uint32_t));
   //delete[] cfg.hp_keys; // Free previously allocated memory if any
   //cfg.hp_keys = new uint32_t[(hp_keys_len / sizeof(uint32_t))]; // Allocate memory for the keys
   //prefs.getBytes("hp_keys", cfg.hp_keys, hp_keys_len);
@@ -54,7 +54,7 @@ boolean loadConfig_LKG() {
     prefs.getBytes("hp_keys", cfg_LKG.hp_keys.data(), hp_keys_len);
   }
   else {
-    Serial.println("Klucz nie istnieje w NVS lub jest pusty!");
+    bzqPrintf(LOG_DEBUG, "[loadConfig] Key not found in NVS or is empty.\n");
     prefs.end();
     return false;
   }
@@ -227,7 +227,7 @@ void saveConfig_LKG() {
     size_t keys_size = cfg_LKG.hp_keys.size() * sizeof(uint32_t);
     size_t saved_size = prefs.putBytes("hp_keys", cfg_LKG.hp_keys.data(), keys_size);
     if (saved_size != keys_size)
-      Serial.printf("[saveConfig_lkg] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
+      bzqPrintf(LOG_INFO,"[saveConfig_lkg] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
   }
   //prefs.putBytes("hp_keys", cfg.hp_keys, sizeof(cfg.hp_keys)); 
   
@@ -252,6 +252,6 @@ void copy2LKGconfig(){
   if (!cfg.hp_keys.empty()){
     cfg_LKG.hp_keys = cfg.hp_keys;
   }
-  Serial.printf("[copy2LKGconfig] copy configuration to Last Knowo Good area done.\n");
+  bzqPrintf(LOG_INFO,"[copy2LKGconfig] copy configuration to Last Knowo Good area done.\n");
 
 }

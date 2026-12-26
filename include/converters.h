@@ -121,9 +121,9 @@ public:
             else
               obj["value"] = convResult;      // No Integer, no Float then it's String
           }
-          Serial.printf("[bzq_readRegistryValues] added reading: ");
+          bzqPrintf(LOG_INFO,"[bzq_readRegistryValues] added reading: ");
           serializeJson(obj, Serial);
-          Serial.printf("\n");
+          bzqPrintf(LOG_INFO,"\n");
         }
         num++;
       }
@@ -798,7 +798,7 @@ public:
                 uint8_t num,
                 String xLabel,
                 unsigned char *data) {
-    Serial.printf("[n_convert] starting conversion for: 0x%02x, offset: %d, convId: %d, num: %d\n", registerID, offset, convId, num);
+    bzqPrintf(LOG_INFO,"[n_convert] starting conversion for: 0x%02x, offset: %d, convId: %d, num: %d\n", registerID, offset, convId, num);
     JsonObject obj = readings.add<JsonObject>();
     if (obj.isNull())
       return;           // out of memory
@@ -820,7 +820,7 @@ public:
   // if (!quiet) {
     Serial.print("Converting from:");
     for (int i = 0; i < num; i++)
-        Serial.printf(" 0x%02x ", data[i]);
+        bzqPrintf(LOG_INFO," 0x%02x ", data[i]);
     Serial.print("\n");
   // }
     switch (convId) {
@@ -1063,9 +1063,9 @@ public:
     else
       obj["value"] = dblData;
     
-    Serial.printf("[n_convert]:");
+    bzqPrintf(LOG_INFO,"[n_convert]:");
     serializeJson(obj, Serial);
-    Serial.printf("\n");
+    bzqPrintf(LOG_INFO,"\n");
   }
 
     double press2tempR410A(double d){
@@ -1102,7 +1102,7 @@ public:
 private:
   void convertTable300(unsigned char *data, int tableID, char *ret) {
     if (!quiet)
-      Serial.printf("Bin Conv %02x with tableID %d \n", data[0], tableID);
+      bzqPrintf(LOG_INFO,"Bin Conv %02x with tableID %d \n", data[0], tableID);
     char b = 1;
     b = (char)(b << tableID % 10);
     if ((data[0] & b) > 0)

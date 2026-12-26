@@ -100,7 +100,7 @@ void listFullNVS(){
   nvs_iterator_t it = nvs_entry_find("nvs", NULL, NVS_TYPE_ANY);
     
   if (it == NULL) {
-    Serial.println("[listFullNVS] Pamięć NVS jest pusta lub nie można jej przeszukać.");
+    bzqPrintf(LOG_DEBUG, "[listFullNVS] NVS memory is empty or it can't be searched.\n");
     return;
   }
 
@@ -110,21 +110,21 @@ void listFullNVS(){
     nvs_entry_info(it, &info); // Pobranie szczegółów o aktualnym wpisie
     
     
-    Serial.printf("[%d] Grupa (Namespace): %-15s | Klucz (Key): %-15s | Typ danych: ", ++count, info.namespace_name, info.key);
+    bzqPrintf(LOG_INFO,"[%d] Grupa (Namespace): %-15s | Klucz (Key): %-15s | Typ danych: ", ++count, info.namespace_name, info.key);
     
     // Rozpoznawanie typu danych zapisanego pod kluczem
     switch (info.type) {
-      case NVS_TYPE_U8:   Serial.println("uint8_t"); break;
-      case NVS_TYPE_I8:   Serial.println("int8_t"); break;
-      case NVS_TYPE_U16:  Serial.println("uint16_t"); break;
-      case NVS_TYPE_I16:  Serial.println("int16_t"); break;
-      case NVS_TYPE_U32:  Serial.println("uint32_t"); break;
-      case NVS_TYPE_I32:  Serial.println("int32_t"); break;
-      case NVS_TYPE_U64:  Serial.println("uint64_t"); break;
-      case NVS_TYPE_I64:  Serial.println("int64_t"); break;
-      case NVS_TYPE_STR:  Serial.println("String / Tekst"); break;
-      case NVS_TYPE_BLOB: Serial.println("Blob / Dane binarne"); break;
-      default:            Serial.println("Nieznany"); break;
+      case NVS_TYPE_U8:   bzqPrintf(LOG_DEBUG, "uint8_t\n"); break;
+      case NVS_TYPE_I8:   bzqPrintf(LOG_DEBUG, "int8_t\n"); break;
+      case NVS_TYPE_U16:  bzqPrintf(LOG_DEBUG, "uint16_t\n"); break;
+      case NVS_TYPE_I16:  bzqPrintf(LOG_DEBUG, "int16_t\n"); break;
+      case NVS_TYPE_U32:  bzqPrintf(LOG_DEBUG, "uint32_t\n"); break;
+      case NVS_TYPE_I32:  bzqPrintf(LOG_DEBUG, "int32_t\n"); break;
+      case NVS_TYPE_U64:  bzqPrintf(LOG_DEBUG, "uint64_t\n"); break;
+      case NVS_TYPE_I64:  bzqPrintf(LOG_DEBUG, "int64_t\n"); break;
+      case NVS_TYPE_STR:  bzqPrintf(LOG_DEBUG, "String / Text\n"); break;
+      case NVS_TYPE_BLOB: bzqPrintf(LOG_DEBUG, "Blob / Binary\n"); break;
+      default:            bzqPrintf(LOG_DEBUG, "Unknown\n"); break;
     }
   
 
@@ -150,19 +150,19 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
   DeserializationError error;
   // load JSON file with models of pumps to get pump ID and pump protocol
   if (!LittleFS.begin(true)){
-    Serial.println("[fillAdditionalInfo] LittleFS mount failed");
+    bzqPrintf(LOG_DEBUG, "[fillAdditionalInfo] LittleFS mount failed\n");
     return;
   }
 
   File jsonFile = LittleFS.open("/hp/models.json", "r");
   if (!jsonFile){
-    Serial.printf("[fillAdditionalInfo] can't open JSON file with pumps models\n");
+    bzqPrintf(LOG_INFO,"[fillAdditionalInfo] can't open JSON file with pumps models\n");
     return; 
   }
   error = deserializeJson(doc, jsonFile);
   jsonFile.close();
   if (error){
-    Serial.printf("[fillAdditionalInfo] file with pumps models is not correct JSON file. error: %s\n", error.c_str());
+    bzqPrintf(LOG_INFO,"[fillAdditionalInfo] file with pumps models is not correct JSON file. error: %s\n", error.c_str());
     return; 
   }
   JsonArray array = doc["models"];
@@ -178,21 +178,21 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
   if (!foundPump){
     x_cfg.hp_model_id = -1;  
     x_cfg.hp_protocol = 'I';
-    Serial.printf("[fillAdditionalInfo] can't find in file /hp/models.json pump definition for name: %s\n", x_cfg.hp_model.c_str());
+    bzqPrintf(LOG_INFO,"[fillAdditionalInfo] can't find in file /hp/models.json pump definition for name: %s\n", x_cfg.hp_model.c_str());
     return;
   }
-  Serial.printf("[fillAdditionalInfo] Pump ID: %d\tProtocol: %c\n", x_cfg.hp_model_id, x_cfg.hp_protocol);
+  bzqPrintf(LOG_INFO,"[fillAdditionalInfo] Pump ID: %d\tProtocol: %c\n", x_cfg.hp_model_id, x_cfg.hp_protocol);
 
   // load JSON file with configuration to get labels for registers
   jsonFile = LittleFS.open("/hp/catalog.json", "r");
   if (!jsonFile){
-    Serial.printf("[fillAdditionalInfo] can't open JSON file with registers catalog\n");
+    bzqPrintf(LOG_INFO,"[fillAdditionalInfo] can't open JSON file with registers catalog\n");
     return; 
   }
   error = deserializeJson(doc, jsonFile);
   jsonFile.close();
   if (error){
-    Serial.printf("[fillAdditionalInfo] file with registers catalog is not correct JSON file. error: %s\n", error.c_str());
+    bzqPrintf(LOG_INFO,"[fillAdditionalInfo] file with registers catalog is not correct JSON file. error: %s\n", error.c_str());
     return; 
   }
   array = doc["entries"];
@@ -207,7 +207,7 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
   boolean foundModel;
   for (int i = 0; i < x_cfg.hp_keys.size(); i++) {
     uint32_t key = x_cfg.hp_keys[i];
-    Serial.printf("[fillAdditionalInfo] handling key number %d with value %d\n", i, x_cfg.hp_keys[i]);
+    bzqPrintf(LOG_INFO,"[fillAdditionalInfo] handling key number %d with value %d\n", i, x_cfg.hp_keys[i]);
 
     structRegister r{};
     r = regFromKey(key);
@@ -238,7 +238,7 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
           }
         }
         if (foundModel){ 
-          Serial.printf("[fillAdditionalInfo] for RegID: %d Offset: %d Conv: %d Size: %d Label is: %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
+          bzqPrintf(LOG_INFO,"[fillAdditionalInfo] for RegID: %d Offset: %d Conv: %d Size: %d Label is: %s\n", r.registerID, r.offset, r.convid, r.size, r.label.c_str());
           break;
         }
       }
@@ -246,7 +246,7 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
         // Serial.printf("[loadConfig] can't find pump model ID %d in file /hp/config.json registers definition for RegID: %d Offset: %d Conv: %d Size: %d\n", cfg.hp_model_id, r.registerID, r.offset, r.convid, r.size);
     }
     if (!foundRegister){
-      Serial.printf("[fillAdditionalInfo] can't find register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
+      bzqPrintf(LOG_INFO,"[fillAdditionalInfo] can't find register in file /hp/config.json for RegID: %d Offset: %d Conv: %d Size: %d\n", r.registerID, r.offset, r.convid, r.size);
       return;
     }
     
@@ -254,9 +254,9 @@ void fillAdditionalInfo(ESP32Config &x_cfg){
     // Store the structRegister in a list or array as needed. This is just an example and will depend on how you want to manage the structRegister structures.
     // hp_registers.push_back(r);
   } 
-  Serial.printf("[fillAdditionalInfo] hp registers definition: hp_registers.size() = %d\n", hp_registers.size());
+  bzqPrintf(LOG_INFO,"[fillAdditionalInfo] hp registers definition: hp_registers.size() = %d\n", hp_registers.size());
   for (int i = 0; i < hp_registers.size(); i++){
-    Serial.printf("[fillAdditionalInfo] %d >> registerID: 0x%02x, offset: %d, convid: %d, size: %d\n", i, hp_registers[i].registerID, hp_registers[i].offset, hp_registers[i].convid, hp_registers[i].size);
+    bzqPrintf(LOG_INFO,"[fillAdditionalInfo] %d >> registerID: 0x%02x, offset: %d, convid: %d, size: %d\n", i, hp_registers[i].registerID, hp_registers[i].offset, hp_registers[i].convid, hp_registers[i].size);
   }
 
 }
@@ -309,7 +309,7 @@ void loadConfig() {
   cfg.hp_rxPin = prefs.getInt("hp_rxPin", 36);
   cfg.hp_txPin = prefs.getInt("hp_txPin", 26);
   size_t hp_keys_len = prefs.getBytesLength("hp_keys");
-  Serial.printf("[loadConfig] hp_keys_len = %d\t #items = %d\n", hp_keys_len, hp_keys_len / sizeof(uint32_t));
+  bzqPrintf(LOG_INFO,"[loadConfig] hp_keys_len = %d\t #items = %d\n", hp_keys_len, hp_keys_len / sizeof(uint32_t));
   //delete[] cfg.hp_keys; // Free previously allocated memory if any
   //cfg.hp_keys = new uint32_t[(hp_keys_len / sizeof(uint32_t))]; // Allocate memory for the keys
   //prefs.getBytes("hp_keys", cfg.hp_keys, hp_keys_len);
@@ -318,7 +318,7 @@ void loadConfig() {
     prefs.getBytes("hp_keys", cfg.hp_keys.data(), hp_keys_len);
   }
   else {
-    Serial.println("Klucz nie istnieje w NVS lub jest pusty!");
+    bzqPrintf(LOG_DEBUG, "[loadConfig] Key not found in NVS or is empty.\n");
     prefs.end();
     return;
   }
@@ -492,7 +492,7 @@ void saveConfig() {
     size_t keys_size = cfg.hp_keys.size() * sizeof(uint32_t);
     size_t saved_size = prefs.putBytes("hp_keys", cfg.hp_keys.data(), keys_size);
     if (saved_size != keys_size)
-      Serial.printf("[saveConfig] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
+      bzqPrintf(LOG_INFO,"[saveConfig] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
   }
   //prefs.putBytes("hp_keys", cfg.hp_keys, sizeof(cfg.hp_keys)); 
   
@@ -514,16 +514,16 @@ void restoreLKGconfig() {
   WiFi.macAddress(mac);
   snprintf(devMAC, 13, "%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
  
-  Serial.printf("[restoreLKGconfig] beginning of Last Known Good configuration restore!\n");
+  bzqPrintf(LOG_INFO,"[restoreLKGconfig] beginning of Last Known Good configuration restore!\n");
 
   prefs.begin(String(CONFIG_NVS_NAMESPACE).substring(0,12).c_str(), true); // read-only
   
   if (!loadConfig_LKG()){ // just to be secure - let's load recent version Last Known Good config from NVS
-    Serial.printf("[restoreLKGconfig] ERROR: load Last Known Good config from NVS failed! can't restore\n");
+    bzqPrintf(LOG_INFO,"[restoreLKGconfig] ERROR: load Last Known Good config from NVS failed! can't restore\n");
     return; 
   } 
       
-  Serial.printf("[restoreLKGconfig] recent version of Last Known Good config read from NVS!\n");
+  bzqPrintf(LOG_INFO,"[restoreLKGconfig] recent version of Last Known Good config read from NVS!\n");
 
   prefs.putString("device_name", cfg_LKG.device_name);
   prefs.putString("ntp_server1", cfg_LKG.ntp_server1);
@@ -574,13 +574,13 @@ void restoreLKGconfig() {
     size_t keys_size = cfg_LKG.hp_keys.size() * sizeof(uint32_t);
     size_t saved_size = prefs.putBytes("hp_keys", cfg_LKG.hp_keys.data(), keys_size);
     if (saved_size != keys_size)
-      Serial.printf("[restoreLKGconfig] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
+      bzqPrintf(LOG_INFO,"[restoreLKGconfig] Error: Writen data size (%d) is different than size of keys (%d) to be written!\n", saved_size, keys_size);
   }
   //prefs.putBytes("hp_keys", cfg.hp_keys, sizeof(cfg.hp_keys)); 
   
   prefs.end();
 
-  Serial.printf("[restoreLKGconfig] data restored and ESP32 will reboot now in 5 seconds!\n");
+  bzqPrintf(LOG_INFO,"[restoreLKGconfig] data restored and ESP32 will reboot now in 5 seconds!\n");
   delay(5000);
   esp_restart();
 }
@@ -639,49 +639,49 @@ JsonDocument configToJson(const ESP32Config& c, const char* type = "current", bo
 }
 
 void configPrint(ESP32Config x_cfg){
-  Serial.printf("configPrint:\n------------------------------\n");
-  Serial.printf("device_name:\t%s\n", x_cfg.device_name.c_str());
-  Serial.printf("ntp_tz:\t%s\n", x_cfg.ntp_tz.c_str());
-  Serial.printf("ntp_server1:\t%s\n", x_cfg.ntp_server1.c_str());
-  Serial.printf("ntp_server2:\t%s\n", x_cfg.ntp_server2.c_str());
-  Serial.printf("device_screen_timeout:\t%d\n", x_cfg.device_screen_timeout);
+  bzqPrintf(LOG_INFO,"configPrint:\n------------------------------\n");
+  bzqPrintf(LOG_INFO,"device_name:\t%s\n", x_cfg.device_name.c_str());
+  bzqPrintf(LOG_INFO,"ntp_tz:\t%s\n", x_cfg.ntp_tz.c_str());
+  bzqPrintf(LOG_INFO,"ntp_server1:\t%s\n", x_cfg.ntp_server1.c_str());
+  bzqPrintf(LOG_INFO,"ntp_server2:\t%s\n", x_cfg.ntp_server2.c_str());
+  bzqPrintf(LOG_INFO,"device_screen_timeout:\t%d\n", x_cfg.device_screen_timeout);
 
   // WiFi and IP configuration
-  Serial.printf("wifi_ssid:\t%s\n", x_cfg.wifi_ssid.c_str());
-  Serial.printf("wifi_password:\t%s\n", x_cfg.wifi_password.c_str());
-  Serial.printf("wifi_useDHCP:\t%d\n", x_cfg.wifi_useDHCP);
-  Serial.printf("wifi_staticIP:\t%s\n", x_cfg.wifi_staticIP.c_str());
-  Serial.printf("wifi_gateway:\t%s\n", x_cfg.wifi_gateway.c_str());
-  Serial.printf("wifi_subnet:\t%s\n", x_cfg.wifi_subnet.c_str());
-  Serial.printf("wifi_dns1:\t%s\n", x_cfg.wifi_dns1.c_str());
-  Serial.printf("wifi_dns2:\t%s\n", x_cfg.wifi_dns2.c_str());
+  bzqPrintf(LOG_INFO,"wifi_ssid:\t%s\n", x_cfg.wifi_ssid.c_str());
+  bzqPrintf(LOG_INFO,"wifi_password:\t%s\n", x_cfg.wifi_password.c_str());
+  bzqPrintf(LOG_INFO,"wifi_useDHCP:\t%d\n", x_cfg.wifi_useDHCP);
+  bzqPrintf(LOG_INFO,"wifi_staticIP:\t%s\n", x_cfg.wifi_staticIP.c_str());
+  bzqPrintf(LOG_INFO,"wifi_gateway:\t%s\n", x_cfg.wifi_gateway.c_str());
+  bzqPrintf(LOG_INFO,"wifi_subnet:\t%s\n", x_cfg.wifi_subnet.c_str());
+  bzqPrintf(LOG_INFO,"wifi_dns1:\t%s\n", x_cfg.wifi_dns1.c_str());
+  bzqPrintf(LOG_INFO,"wifi_dns2:\t%s\n", x_cfg.wifi_dns2.c_str());
   
   // MQTT
-  Serial.printf("mqtt_server:\t%s\n", x_cfg.mqtt_server.c_str());
-  Serial.printf("mqtt_port:\t%d\n", x_cfg.mqtt_port);
-  Serial.printf("mqtt_user:\t%s\n", x_cfg.mqtt_user.c_str());
-  Serial.printf("mqtt_password:\t%s\n", x_cfg.mqtt_password.c_str());
-  Serial.printf("mqtt_buf_size:\t%d\n", x_cfg.mqtt_buf_size);
-  Serial.printf("mqtt_frequency:\t%d\n", x_cfg.mqtt_frequency);
-  Serial.printf("mqtt_topic_lastwill:\t%s\n", x_cfg.mqtt_topic_lastwill.c_str());
-  Serial.printf("mqtt_topic_publ_reading:\t%s\n", x_cfg.mqtt_topic_publ_reading.c_str());
-  Serial.printf("mqtt_topic_publ_log:\t%s\n", x_cfg.mqtt_topic_publ_log.c_str());
-  Serial.printf("mqtt_topic_publ_conf:\t%s\n", x_cfg.mqtt_topic_publ_conf.c_str());
-  Serial.printf("mqtt_topic_subs_power:\t%s\n", x_cfg.mqtt_topic_subs_power.c_str());
-  Serial.printf("mqtt_topic_subs_config:\t%s\n", x_cfg.mqtt_topic_subs_config.c_str());
+  bzqPrintf(LOG_INFO,"mqtt_server:\t%s\n", x_cfg.mqtt_server.c_str());
+  bzqPrintf(LOG_INFO,"mqtt_port:\t%d\n", x_cfg.mqtt_port);
+  bzqPrintf(LOG_INFO,"mqtt_user:\t%s\n", x_cfg.mqtt_user.c_str());
+  bzqPrintf(LOG_INFO,"mqtt_password:\t%s\n", x_cfg.mqtt_password.c_str());
+  bzqPrintf(LOG_INFO,"mqtt_buf_size:\t%d\n", x_cfg.mqtt_buf_size);
+  bzqPrintf(LOG_INFO,"mqtt_frequency:\t%d\n", x_cfg.mqtt_frequency);
+  bzqPrintf(LOG_INFO,"mqtt_topic_lastwill:\t%s\n", x_cfg.mqtt_topic_lastwill.c_str());
+  bzqPrintf(LOG_INFO,"mqtt_topic_publ_reading:\t%s\n", x_cfg.mqtt_topic_publ_reading.c_str());
+  bzqPrintf(LOG_INFO,"mqtt_topic_publ_log:\t%s\n", x_cfg.mqtt_topic_publ_log.c_str());
+  bzqPrintf(LOG_INFO,"mqtt_topic_publ_conf:\t%s\n", x_cfg.mqtt_topic_publ_conf.c_str());
+  bzqPrintf(LOG_INFO,"mqtt_topic_subs_power:\t%s\n", x_cfg.mqtt_topic_subs_power.c_str());
+  bzqPrintf(LOG_INFO,"mqtt_topic_subs_config:\t%s\n", x_cfg.mqtt_topic_subs_config.c_str());
 
   // Heat Pump
-  Serial.printf("hp_device_id:\t%s\n", x_cfg.hp_device_id.c_str()); // identifier of heat-pump
-  Serial.printf("hp_frequency:\t%d\n", x_cfg.hp_frequency); // ms between two queries of all registries
-  Serial.printf("hp_qry_rerty:\t%d\n", x_cfg.hp_query_rerty);
-  Serial.printf("hp_rxPin:\t%d\n", x_cfg.hp_rxPin);       // Pin connected to the TX pin of X10A
-  Serial.printf("hp_txPin:\t%d\n", x_cfg.hp_txPin);       // Pin connected to the RX pin of X10A
-  Serial.printf("hp_model:\t%s\n", x_cfg.hp_model.c_str());       // Heat pump model
-  Serial.printf("hp_model_id:\t%d\n", x_cfg.hp_model_id);
-  Serial.printf("hp_protocol:\t%c\n", x_cfg.hp_protocol);      // Heat pump protocol
+  bzqPrintf(LOG_INFO,"hp_device_id:\t%s\n", x_cfg.hp_device_id.c_str()); // identifier of heat-pump
+  bzqPrintf(LOG_INFO,"hp_frequency:\t%d\n", x_cfg.hp_frequency); // ms between two queries of all registries
+  bzqPrintf(LOG_INFO,"hp_qry_rerty:\t%d\n", x_cfg.hp_query_rerty);
+  bzqPrintf(LOG_INFO,"hp_rxPin:\t%d\n", x_cfg.hp_rxPin);       // Pin connected to the TX pin of X10A
+  bzqPrintf(LOG_INFO,"hp_txPin:\t%d\n", x_cfg.hp_txPin);       // Pin connected to the RX pin of X10A
+  bzqPrintf(LOG_INFO,"hp_model:\t%s\n", x_cfg.hp_model.c_str());       // Heat pump model
+  bzqPrintf(LOG_INFO,"hp_model_id:\t%d\n", x_cfg.hp_model_id);
+  bzqPrintf(LOG_INFO,"hp_protocol:\t%c\n", x_cfg.hp_protocol);      // Heat pump protocol
   // std::vector<uint32_t> hp_keys;
   for (uint32_t k : x_cfg.hp_keys)
-    Serial.printf("\thp_key:%lu\n", k);
+    bzqPrintf(LOG_INFO,"\thp_key:%lu\n", k);
 
 }
 

@@ -93,7 +93,7 @@ void handleApiDeviceConfig() {
       xSDcardFreeSpace = "[sd] no card";
     else{
       xSDcardFreeSpace = String((float)((SD.totalBytes() - SD.usedBytes())/1024/1024),1) + "MB out of total " + String((float)(SD.totalBytes()/1024/1024),1) + "MB";
-      Serial.printf("[handleApiDeviceConfig] total:%lld\nused:%lld\n", SD.totalBytes(), SD.usedBytes());
+      bzqPrintf(LOG_INFO,"[handleApiDeviceConfig] total:%lld\nused:%lld\n", SD.totalBytes(), SD.usedBytes());
     }
   #else
 
@@ -113,7 +113,7 @@ void handleApiDeviceConfig() {
   json += "\"sdcard_freespace\":\"" + xSDcardFreeSpace + "\",";
   json += "\"screen_timeout\":" + String(cfg.device_screen_timeout);
   json += "}";
-  Serial.printf("[handleApiDeviceConfig] json: %s\n", json.c_str());
+  bzqPrintf(LOG_INFO,"[handleApiDeviceConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -128,7 +128,7 @@ void handleApiWifiConfig() {
   json += "\"dns1\":\"" + jsonEscape(cfg.wifi_dns1) + "\",";
   json += "\"dns2\":\"" + jsonEscape(cfg.wifi_dns2) + "\"";
   json += "}";
-  Serial.printf("[handleApiWifiConfig] json: %s\n", json.c_str());
+  bzqPrintf(LOG_INFO,"[handleApiWifiConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -145,7 +145,7 @@ void handleApiMQTTConfig() {
   json += "\"topic_pub_config\":\"" + jsonEscape(cfg.mqtt_topic_publ_conf) + "\",";
   json += "\"frequency\":" + String(cfg.mqtt_frequency) + "";
   json += "}";
-  Serial.printf("[handleApiMQTTConfig] json: %s\n", json.c_str());
+  bzqPrintf(LOG_INFO,"[handleApiMQTTConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -166,7 +166,7 @@ void handleApiHPConfig() {
   }
   json += "]";
   json += "}";
-  Serial.printf("[handleApiHPConfig] json: %s\n", json.c_str());
+  bzqPrintf(LOG_INFO,"[handleApiHPConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
 }
 
@@ -174,7 +174,7 @@ void handleSaveDevice() {
   String x_name = server.arg("device_name");
   int x_timeout = server.arg("screen_timeout").toInt();
   if (!cfgLock()) {
-    Serial.println("[handleSaveDevice] cfg lock timeout");
+    bzqPrintf(LOG_DEBUG, "[handleSaveDevice] xCfgMutex ERROR: lock timeout\n");
     server.send(503, "text/plain", "busy");
     return;
   }
@@ -200,7 +200,7 @@ void handleSaveHP() {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
     return;
   }
-  Serial.printf("[handleSaveHP] json: %s\n", server.arg("plain").c_str());
+  bzqPrintf(LOG_INFO,"[handleSaveHP] json: %s\n", server.arg("plain").c_str());
   
   // ---------- 1. read and validate everything; cfg is not touched, no lock held ----------
   if (!doc["hp_device_id"].is<const char*>() || !doc["model"].is<const char*>() ||
@@ -235,7 +235,7 @@ void handleSaveHP() {
     long conv = it["conv"] | -1;
     long size = it["size"] | -1;
     if (reg < 0 || reg > 255 || off < 0 || off > 255 || conv < 0 || conv > 1023 || size < 1 || size > 15) {
-      Serial.printf("[handleSaveHP] bad register definition: reg=%ld off=%ld conv=%ld size=%ld\n", reg, off, conv, size);
+      bzqPrintf(LOG_INFO,"[handleSaveHP] bad register definition: reg=%ld off=%ld conv=%ld size=%ld\n", reg, off, conv, size);
       server.send(400, "application/json", "{\"ok\":false,\"error\":\"Bad register definition\"}");
       return;                                   // nothing has been changed
     }
@@ -253,7 +253,7 @@ void handleSaveHP() {
   
   // ---------- 2. one short locked block: swap everything in ----------
   if (!cfgLock()) {
-    Serial.println("[handleSaveHP] cfg lock timeout");
+    bzqPrintf(LOG_DEBUG, "[handleSaveHP] xCfgMutex ERROR: lock timeout\n");
     server.send(503, "text/plain", "busy");
     return;
   }
@@ -282,7 +282,7 @@ void handleSaveWiFi() {
     return;
   }
   if (!cfgLock()) {
-    Serial.println("[handleSaveWiFi] cfg lock timeout");
+    bzqPrintf(LOG_DEBUG, "[handleSaveWiFi] xCfgMutex ERROR: lock timeout\n");
     server.send(503, "text/plain", "busy");
     return;
   }
@@ -323,7 +323,7 @@ void handleSaveMQTT() {
   }
 
   if (!cfgLock()) {
-    Serial.println("[handleSaveMQTT] cfg lock timeout");
+    bzqPrintf(LOG_DEBUG, "[handleSaveMQTT] xCfgMutex lock timeout\n");
     server.send(503, "text/plain", "busy");
     return;
   }

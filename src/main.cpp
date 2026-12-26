@@ -128,7 +128,7 @@ void setup()
   loadConfig();
 
   hpSerial.begin(9600, SERIAL_CONFIG, cfg.hp_rxPin, cfg.hp_txPin);
-  Serial.printf("[setup] hpSerial rx=%d tx=%d\n", cfg.hp_rxPin, cfg.hp_txPin);
+  bzqPrintf(LOG_INFO,"[setup] hpSerial rx=%d tx=%d\n", cfg.hp_rxPin, cfg.hp_txPin);
 
   M5.Display.println("Config loaded.");
   M5.Display.println("Connecting WiFi...");
@@ -158,7 +158,7 @@ void setup()
   }
 
   if (!LittleFS.begin(true))
-    Serial.println("[setup] LittleFS mount failed");
+    bzqPrintf(LOG_DEBUG, "[setup] LittleFS mount failed\n");
 
   /*
   File root = LittleFS.open("/");
@@ -230,7 +230,7 @@ int generateJsonReadings(JsonArray xArray, ReadingSession session)
   String x_label;
 
   if (!cfgLock()) {
-    Serial.println("[generateJsonReadings] cfg lock timeout");
+    bzqPrintf(LOG_DEBUG, "[generateJsonReadings] xCfgMutex ERROR: lock timeout\n");
     return 0;
   }
   // Serial.printf("[generateJsonReadings] session.registers.size():%d\n", session.registers.size());
@@ -273,8 +273,7 @@ void hpLoop(void *)
     s.ts = time(NULL);
 
     if (!cfgLock()) {
-      Serial.println("[hpLoop] cfg lock timeout");
-      TelnetStream.println("[hpLoop] cfg lock timeout");
+      bzqPrintf(LOG_DEBUG, "[hpLoop] xCfgMutex ERROR: lock timeout\n");
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
@@ -295,7 +294,7 @@ void hpLoop(void *)
         n = queryRegistry(x_registryIDs[i], buff, x_protocol); // returns the length, or -1
         if (n <= 0 && tries++ < x_retries)
         {
-          Serial.printf("[hpLoop] Retrying read register 0x%02x...\n", x_registryIDs[i]);
+          bzqPrintf(LOG_INFO,"[hpLoop] Retrying read register 0x%02x...\n", x_registryIDs[i]);
           delay(200);
         }
         else
@@ -325,17 +324,18 @@ void hpLoop(void *)
         if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) {  // mutex block section
           xReadings.push_back(std::move(s)); // producer
           xSemaphoreGive(xMutex);            // mutex release section
-          Serial.printf("[hpLoop] avialable memory: %lu. xReadings holds %d read-sessions\n", ESP.getFreeHeap(), xReadings.size());
-          TelnetStream.printf("[hpLoop] avialable memory: %lu. xReadings holds %d read-sessions\n\r", ESP.getFreeHeap(), xReadings.size());
+          bzqPrintf(LOG_INFO, "[hpLoop] avialable memory: %lu. xReadings holds %d read-sessions\n", ESP.getFreeHeap(), xReadings.size());
+          // Serial.printf("[hpLoop] avialable memory: %lu. xReadings holds %d read-sessions\n", ESP.getFreeHeap(), xReadings.size());
+          // TelnetStream.printf("[hpLoop] avialable memory: %lu. xReadings holds %d read-sessions\n\r", ESP.getFreeHeap(), xReadings.size());
         }
         else {
-          Serial.printf("[hoLoop] Reading session lost due to not locked xMutex!\n");
-          TelnetStream.printf("[hoLoop] Reading session lost due to not locked xMutex!\n\r");
+          bzqPrintf(LOG_INFO,"[hoLoop] xMutex ERROR: Reading session lost due to not locked xMutex!\n");
+          // TelnetStream.printf("[hoLoop] Reading session lost due to not locked xMutex!\n\r");
         }
       }
       else {
-        Serial.printf("[hpLoop] avialable memory below limit (%lu). New reaging not stored in RAM!\n", MIN_FREE_MEM);
-        TelnetStream.printf("[hpLoop] avialable memory below limit (%lu). New reaging not stored in RAM!\n\r", MIN_FREE_MEM);
+        bzqPrintf(LOG_INFO,"[hpLoop] avialable memory below limit (%lu). New reaging not stored in RAM!\n", MIN_FREE_MEM);
+        // TelnetStream.printf("[hpLoop] avialable memory below limit (%lu). New reaging not stored in RAM!\n\r", MIN_FREE_MEM);
       }
     }
 
@@ -388,8 +388,8 @@ void hpLoop(void *)
     if (x_wait_ms < 1000)
       x_wait_ms = 1000;   // never spin, always at least 1 s
 
-    Serial.printf("[hpLoop] Done. %d registers read in %lld ms. Waiting %lld ms...\n", x_registryIDs.size(), (long long)x_elapsed_ms, (long long)x_wait_ms);
-    TelnetStream.printf("[hpLoop] Done. %d registers read in %lld ms. Waiting %lld ms...\n\r", x_registryIDs.size(), (long long)x_elapsed_ms, (long long)x_wait_ms);
+    bzqPrintf(LOG_INFO,"[hpLoop] Done. %d registers read in %lld ms. Waiting %lld ms...\n", x_registryIDs.size(), (long long)x_elapsed_ms, (long long)x_wait_ms);
+    // TelnetStream.printf("[hpLoop] Done. %d registers read in %lld ms. Waiting %lld ms...\n\r", x_registryIDs.size(), (long long)x_elapsed_ms, (long long)x_wait_ms);
     vTaskDelay(pdMS_TO_TICKS(x_wait_ms));    // while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){
     //   delay(500);
     // }
@@ -423,10 +423,10 @@ void readingsLoop(void *)
     else 
       xDequeSize = 0;
 
-    Serial.printf("[readingsLoop] Strating. Available stack: %u B\n", uxTaskGetStackHighWaterMark(NULL));
-    Serial.printf("[readingsLoop] number of redings to process: %u\n", xDequeSize);
-    TelnetStream.printf("[readingsLoop] Strating. Available stack: %u B\n\r", uxTaskGetStackHighWaterMark(NULL));
-    TelnetStream.printf("[readingsLoop] number of redings to process: %u\n\r", xDequeSize);
+    bzqPrintf(LOG_INFO,"[readingsLoop] Strating. Available stack: %u B\n", uxTaskGetStackHighWaterMark(NULL));
+    bzqPrintf(LOG_INFO,"[readingsLoop] number of redings to process: %u\n", xDequeSize);
+    // TelnetStream.printf("[readingsLoop] Strating. Available stack: %u B\n\r", uxTaskGetStackHighWaterMark(NULL));
+    // TelnetStream.printf("[readingsLoop] number of redings to process: %u\n\r", xDequeSize);
 
     // vTaskDelay(pdMS_TO_TICKS(10 * 1000));  // replace this line by dequeue reagins and sending them to MQTT
     
@@ -470,7 +470,7 @@ void readingsLoop(void *)
         String strJsonDoc;
         serializeJsonPretty(doc, strJsonDoc);
         // debug Serialiation
-        Serial.printf("[readingsLoop] Generated JSON ready to send to MQTT:\n%s\n", strJsonDoc.c_str());
+        bzqPrintf(LOG_INFO,"[readingsLoop] Generated JSON ready to send to MQTT:\n%s\n", strJsonDoc.c_str());
         // send to MQTT
         if (!(mqttIsConnected() || mqttConnect())) {  // this "if" calls mqttIsConnected() first and if returns false
                                                       // then it tries to call mqttConnect()
@@ -491,11 +491,11 @@ void readingsLoop(void *)
               // such doubled record will be identified in db
           }
           else {
-            Serial.printf("[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n", doc["device"], doc["MAC"], doc["timestamp"]);
-            TelnetStream.printf("[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n\r", doc["device"], doc["MAC"], doc["timestamp"]);
+            bzqPrintf(LOG_INFO,"[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n", doc["device"], doc["MAC"], doc["timestamp"]);
+            // TelnetStream.printf("[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n\r", doc["device"], doc["MAC"], doc["timestamp"]);
           }
-          Serial.printf("[readingsLoop] Dequeued reading record time_stamp: %s\n", strTimeStamp);
-          TelnetStream.printf("[readingsLoop] Dequeued reading record time_stamp: %s\n\r", strTimeStamp);
+          bzqPrintf(LOG_INFO,"[readingsLoop] Dequeued reading record time_stamp: %s\n", strTimeStamp);
+          // TelnetStream.printf("[readingsLoop] Dequeued reading record time_stamp: %s\n\r", strTimeStamp);
         }
       }
     }
@@ -503,15 +503,15 @@ void readingsLoop(void *)
     // how many fullseconds left to next readingsLoop cycle 60 sekund
     TickType_t xElapsed = xTaskGetTickCount() - xLastWakeTime;
     TickType_t xTimeToSleep = (xElapsed < xFrequency) ? (xFrequency - xElapsed) : 0;
-    Serial.printf("[readingsLoop] Records sent:%d in %d sec. Next send session in %d sec.\n", recordsSent, (xElapsed/1000), (xTimeToSleep/1000));
-    TelnetStream.printf("[readingsLoop] Records sent:%d in %d sec. Next send session in %d sec.\n\r", recordsSent, (xElapsed/1000), (xTimeToSleep/1000));
+    bzqPrintf(LOG_INFO,"[readingsLoop] Records sent:%d in %d sec. Next send session in %d sec.\n", recordsSent, (xElapsed/1000), (xTimeToSleep/1000));
+    // TelnetStream.printf("[readingsLoop] Records sent:%d in %d sec. Next send session in %d sec.\n\r", recordsSent, (xElapsed/1000), (xTimeToSleep/1000));
     // Czekaj pozostały czas (50 s) LUB obudź natychmiast przez xTaskNotifyGive()
     if (ulTaskNotifyTake(pdTRUE, xTimeToSleep) > 0) {
-      Serial.printf("[readingsLoop] awake signal arrived and task was resumed\n");
+      bzqPrintf(LOG_INFO,"[readingsLoop] awake signal arrived and task was resumed\n");
       xLastWakeTime = xTaskGetTickCount();
     }
     else {
-      Serial.printf("[readingsLoop] timeout passed and Task will be now executed according to its frequency\n");
+      bzqPrintf(LOG_INFO,"[readingsLoop] timeout passed and Task will be now executed according to its frequency\n");
       if (xElapsed < xFrequency)
         xLastWakeTime = xLastWakeTime + xFrequency;
       else
@@ -592,7 +592,7 @@ void startConfigPortal()
   WiFi.softAP(xDeviceName, xDeviceName);
 
   apIP = WiFi.softAPIP();
-  Serial.printf("[startConfigPortal] Access Point ready. SSID: %s Portal address: http://%s\n", xDeviceName.c_str(), apIP.toString().c_str());
+  bzqPrintf(LOG_INFO,"[startConfigPortal] Access Point ready. SSID: %s Portal address: http://%s\n", xDeviceName.c_str(), apIP.toString().c_str());
 
   // Answer every DNS query with our own IP, regardless of the domain
   // requested. This is what triggers the OS's "sign in to network"
@@ -621,9 +621,11 @@ void ntp_sync()
   last_ntp_update = millis();
   if (getLocalTime(&x_time_info))
   {
+    // YYYY-MM-DD HH:MM:SS
+    // 1234567890123456789
     strftime(x_time_char, 30, "%Y-%m-%d %H:%M:%S", &x_time_info);
-    Serial.printf("Local time synchronized! %s\n", x_time_char);
-    TelnetStream.printf("Local time synchronized! %s\n\r", x_time_char);
+    bzqPrintf(LOG_INFO,"Local time synchronized! %s\n", x_time_char);
+    // TelnetStream.printf("Local time synchronized! %s\n\r", x_time_char);
   }
 }
 
@@ -633,8 +635,9 @@ String readLocalTime()
   if (!getLocalTime(&timeinfo))
     return String("");
 
-  char xDateTime_char[27];
+  char xDateTime_char[31];
   // formating to 2018-05-28T16:00:13Z
+  //              12345678901234567890
   strftime(xDateTime_char, sizeof(xDateTime_char), "%Y-%m-%dT%H:%M:%S%Z", &timeinfo);
   return String(xDateTime_char);
 }
@@ -648,7 +651,7 @@ void sendFile(const char *path, const char *type)
     return;
   }
   server.streamFile(f, type);
-  Serial.printf("[sendFile] %s\n", path);
+  bzqPrintf(LOG_INFO,"[sendFile] %s\n", path);
   f.close();
 }
 
@@ -669,33 +672,29 @@ void bzqPrintf(LogLevel level, const char *format, ...)
 
   if (len < 0)
     return;
-
+  
   char *buffer = (char *)malloc(len + 1);
-  if (buffer == NULL)
+  char *buffer_time_stmp = (char *)malloc(len + 1 + 31);
+  if ((buffer == NULL) || (buffer_time_stmp == NULL))
     return;
+
+  //char *time_buffer = String("[" + readLocalTime() + "] " + buffer).c_str();
 
   va_start(args, format);
   vsnprintf(buffer, len + 1, format, args);
   va_end(args);
-
+  snprintf(buffer_time_stmp, len + 1 + 31, "%s: %s", readLocalTime().c_str(), buffer);
+  
   // A. Wszystko wysyłamy na Serial (idealne do deweloperki)
-  Serial.print(buffer);
+  Serial.print(buffer_time_stmp);
 
   // B. Na Telnet wysyłamy tylko INFO i wyższe (aby nie zapychać Wi-Fi masą debugu)
   if (level >= LOG_INFO)
-  {
-    for (int i = 0; buffer[i] != '\0'; i++)
-    {
-      if (buffer[i] == '\n')
-      {
+    for (int i = 0; buffer_time_stmp[i] != '\0'; i++)
+      if (buffer_time_stmp[i] == '\n')
         TelnetStream.print("\r\n");
-      }
-      else if (buffer[i] != '\r')
-      {
-        TelnetStream.print(buffer[i]);
-      }
-    }
-  }
+      else if (buffer_time_stmp[i] != '\r')
+        TelnetStream.print(buffer_time_stmp[i]);
 
   // C. Na ekran M5 wysyłamy tylko błędy i ostrzeżenia (żeby ekran był czytelny)
   if (level == LOG_ERROR)
@@ -714,6 +713,7 @@ void bzqPrintf(LogLevel level, const char *format, ...)
   }
 
   free(buffer);
+  free(buffer_time_stmp);
 }
 
 void bootGuard()
@@ -722,14 +722,14 @@ void bootGuard()
   p.begin("bootguard", false);
   uint8_t boots = p.getUChar("boots", 0) + 1;
   p.putUChar("boots", boots); // saved before anything risky runs
-  Serial.printf("[bootGuard] risky boot: %d out of limit: %d\n", boots, BOOT_LIMIT);
+  bzqPrintf(LOG_INFO,"[bootGuard] risky boot: %d out of limit: %d\n", boots, BOOT_LIMIT);
   bool pending = p.getBool("pending", false);
-  Serial.printf("[bootGuard] pending: %d\n", pending);
+  bzqPrintf(LOG_INFO,"[bootGuard] pending: %d\n", pending);
   p.end();
 
   if (boots > BOOT_LIMIT)
   {
-    Serial.printf("[bootGuard] number of boots crossed limit: %d and config will be restored from Last Known Good.\n", BOOT_LIMIT);
+    bzqPrintf(LOG_INFO,"[bootGuard] number of boots crossed limit: %d and config will be restored from Last Known Good.\n", BOOT_LIMIT);
     if (pending)
       restoreLKGconfig(); // your function: copy "good" -> active, clear pending
     p.begin("bootguard", false);
@@ -743,7 +743,7 @@ void bootGuardLoop()
 { // call from loop()
   if (!stableHandled && millis() > STABLE_MS && mqttIsConnected(0))
   {
-    Serial.printf("[bootGuardLoop] timeout for config stabilization passed. Reseting boot count and clearing 'pending' flag.\n");
+    bzqPrintf(LOG_INFO,"[bootGuardLoop] timeout for config stabilization passed. Reseting boot count and clearing 'pending' flag.\n");
     stableHandled = true;
     Preferences p;
     p.begin("bootguard", false);
