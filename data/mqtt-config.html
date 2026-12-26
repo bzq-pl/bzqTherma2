@@ -56,6 +56,10 @@ button:hover{background:#1a5fc0;}
     <tr><td>Config:</td><td id="topic_pub_config">--</td></tr>
   </table>
 
+  <div>
+    <label> Send to MQTT every [s]:<input type="number" id="frequency" name="frequency"> </label>
+  </div>
+
    <div id="MQTTtestResult"></div>
 
   <button type="button" class="btn-primary" onclick="testMQTT()">Test MQTT</button>
@@ -85,6 +89,7 @@ async function loadCurrentConfig(){
     document.getElementById('topic_pub_lastwill').textContent = data.topic_pub_lastwill;
     document.getElementById('topic_pub_readings').textContent = data.topic_pub_readings;
     document.getElementById('topic_pub_config').textContent = data.topic_pub_config;
+    document.getElementById('frequency').value = data.frequency;
   } catch (e) {
     // Request failed - leave the field blank.
   }

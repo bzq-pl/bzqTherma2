@@ -142,7 +142,8 @@ void handleApiMQTTConfig() {
   json += "\"topic_sub_config\":\"" + jsonEscape(cfg.mqtt_topic_subs_config) + "\",";
   json += "\"topic_pub_lastwill\":\"" + jsonEscape(cfg.mqtt_topic_lastwill) + "\",";
   json += "\"topic_pub_readings\":\"" + jsonEscape(cfg.mqtt_topic_publ_reading) + "\",";
-  json += "\"topic_pub_config\":\"" + jsonEscape(cfg.mqtt_topic_publ_conf) + "\"";
+  json += "\"topic_pub_config\":\"" + jsonEscape(cfg.mqtt_topic_publ_conf) + "\",";
+  json += "\"frequency\":" + String(cfg.mqtt_frequency) + "";
   json += "}";
   Serial.printf("[handleApiMQTTConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
@@ -331,6 +332,7 @@ void handleSaveMQTT() {
   cfg.mqtt_port = server.arg("port").toInt();
   cfg.mqtt_user = server.arg("user");
   cfg.mqtt_password = server.arg("pwd");
+  cfg.mqtt_frequency = server.arg("frequency").toInt();
 
   cfgUnlock();
 

@@ -15,6 +15,7 @@ bool stableHandled = false;
 
 /*
 pio run -t uploadfs
+pio run -t uploadfs --upload-port 10.1.0.141
 */
 
 /*
@@ -272,7 +273,8 @@ void hpLoop(void *)
     s.ts = time(NULL);
 
     if (!cfgLock()) {
-      Serial.println("[hpLoop] cfg lock timeout"); 
+      Serial.println("[hpLoop] cfg lock timeout");
+      TelnetStream.println("[hpLoop] cfg lock timeout");
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
@@ -323,12 +325,18 @@ void hpLoop(void *)
         if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) {  // mutex block section
           xReadings.push_back(std::move(s)); // producer
           xSemaphoreGive(xMutex);            // mutex release section
+          Serial.printf("[hpLoop] avialable memory: %lu. xReadings holds %d read-sessions\n", ESP.getFreeHeap(), xReadings.size());
+          TelnetStream.printf("[hpLoop] avialable memory: %lu. xReadings holds %d read-sessions\n\r", ESP.getFreeHeap(), xReadings.size());
         }
-        else
+        else {
           Serial.printf("[hoLoop] Reading session lost due to not locked xMutex!\n");
+          TelnetStream.printf("[hoLoop] Reading session lost due to not locked xMutex!\n\r");
+        }
       }
-      else
-        Serial.printf("[hpLoop] avialable size of memory below limit (%lu). New reaging not stored in RAM!\n", MIN_FREE_MEM);
+      else {
+        Serial.printf("[hpLoop] avialable memory below limit (%lu). New reaging not stored in RAM!\n", MIN_FREE_MEM);
+        TelnetStream.printf("[hpLoop] avialable memory below limit (%lu). New reaging not stored in RAM!\n\r", MIN_FREE_MEM);
+      }
     }
 
     /*
@@ -375,26 +383,38 @@ void hpLoop(void *)
     //  if (xTask_readingsLoop != NULL)
     //  xTaskNotifyGive(xTask_readingsLoop);
     //
-    long x_elapsed_s = (long)((esp_timer_get_time() - (int64_t)xStartLoop) / 1000000);
-    long x_wait_s = (long)x_frequency - x_elapsed_s;
-    if (x_wait_s < 1)
-      x_wait_s = 1;
-    Serial.printf("Done. Waiting %ld s...\n", x_wait_s);
-    vTaskDelay(pdMS_TO_TICKS(x_wait_s * 1000));
-    // while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){
+    int64_t x_elapsed_ms = (esp_timer_get_time() - (int64_t)xStartLoop) / 1000;
+    int64_t x_wait_ms    = (int64_t)x_frequency * 1000 - x_elapsed_ms;
+    if (x_wait_ms < 1000)
+      x_wait_ms = 1000;   // never spin, always at least 1 s
+
+    Serial.printf("[hpLoop] Done. %d registers read in %lld ms. Waiting %lld ms...\n", x_registryIDs.size(), (long long)x_elapsed_ms, (long long)x_wait_ms);
+    TelnetStream.printf("[hpLoop] Done. %d registers read in %lld ms. Waiting %lld ms...\n\r", x_registryIDs.size(), (long long)x_elapsed_ms, (long long)x_wait_ms);
+    vTaskDelay(pdMS_TO_TICKS(x_wait_ms));    // while (esp_timer_get_time() - xStartLoop < cfg.hp_frequency*1000000){
     //   delay(500);
     // }
   }
   // uxTaskGetStackHighWaterMark()
 }
 
+// this loop converts registers' readings into human-readable forma and send via MQTT or
+// stores in SD card
 void readingsLoop(void *)
 {
   TickType_t xLastWakeTime = xTaskGetTickCount();
-  const TickType_t xFrequency = pdMS_TO_TICKS(1 * 60 * 1000);
+  uint32_t x_mqtt_freq = 60;                    // default if the lock fails
+  if (cfgLock(pdMS_TO_TICKS(100))) {
+    x_mqtt_freq = cfg.mqtt_frequency;
+    cfgUnlock();
+  }
+  if (x_mqtt_freq < 1) x_mqtt_freq = 60;        // guard against 0 or garbage
+
+  const TickType_t xFrequency = pdMS_TO_TICKS(x_mqtt_freq * 1000UL);
+  
 
   for (;;)
   {
+    int recordsSent = 0;
     size_t xDequeSize;
     if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { 
       xDequeSize = xReadings.size();
@@ -405,17 +425,19 @@ void readingsLoop(void *)
 
     Serial.printf("[readingsLoop] Strating. Available stack: %u B\n", uxTaskGetStackHighWaterMark(NULL));
     Serial.printf("[readingsLoop] number of redings to process: %u\n", xDequeSize);
+    TelnetStream.printf("[readingsLoop] Strating. Available stack: %u B\n\r", uxTaskGetStackHighWaterMark(NULL));
+    TelnetStream.printf("[readingsLoop] number of redings to process: %u\n\r", xDequeSize);
 
     // vTaskDelay(pdMS_TO_TICKS(10 * 1000));  // replace this line by dequeue reagins and sending them to MQTT
     
     for (;;)
     {
       // 1. online check BEFORE popping
-        if (!(mqttIsConnected() || mqttConnect())) {  // this "if" calls mqttIsConnected() first and if returns false
-                                                      // then it tries to call mqttConnect()
-        // offline: leave the deque alone (or flush part of it to SD here)
-        break;
-      }
+      // if (!(mqttIsConnected() || mqttConnect())) {  // this "if" calls mqttIsConnected() first and if returns false
+      //                                                // then it tries to call mqttConnect()
+      //   // offline: leave the deque alone (or flush part of it to SD here)
+      //   break;
+      // }
 
       // 2. pop_front - get oldest record
       bool got = false;
@@ -450,33 +472,39 @@ void readingsLoop(void *)
         // debug Serialiation
         Serial.printf("[readingsLoop] Generated JSON ready to send to MQTT:\n%s\n", strJsonDoc.c_str());
         // send to MQTT
-        if (mqttPublish(x_topic_publ_reading, strJsonDoc))   // if publish susess then we remove it from queue
-          // below is section removing just sent record. It's important to remove it to avoid 
-          if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
-            xReadings.pop_front();
-            xSemaphoreGive(xMutex); // mutex release section
+        if (!(mqttIsConnected() || mqttConnect())) {  // this "if" calls mqttIsConnected() first and if returns false
+                                                      // then it tries to call mqttConnect()
+          // offline: leave the deque alone (or flush part of it to SD here)
+          break;
+        }
+        else {
+          if (mqttPublish(x_topic_publ_reading, strJsonDoc)) {   // if publish susess then we remove it from queue
+            recordsSent++;
+            // below is section removing just sent record. It's important to remove it to avoid 
+            if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
+              xReadings.pop_front();
+              xSemaphoreGive(xMutex); // mutex release section
+            }
+            else
+            ; // I don't care here in the code if s record is removed from xReadings
+              // if it's not removed and record will be re-sent to MQTT then
+              // such doubled record will be identified in db
           }
-          else
-          ; // I don't care here in the code if s record is removed from xReadings
-            // if it's not removed and record will be re-sent to MQTT then
-            // such doubled record will be identified in db
-        else
-          Serial.printf("[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n", doc["device"], doc["MAC"], doc["timestamp"]);
-
-
-  
+          else {
+            Serial.printf("[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n", doc["device"], doc["MAC"], doc["timestamp"]);
+            TelnetStream.printf("[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n\r", doc["device"], doc["MAC"], doc["timestamp"]);
+          }
+          Serial.printf("[readingsLoop] Dequeued reading record time_stamp: %s\n", strTimeStamp);
+          TelnetStream.printf("[readingsLoop] Dequeued reading record time_stamp: %s\n\r", strTimeStamp);
+        }
       }
-
-
-      Serial.printf("[readingsLoop] Dequeued reading record time_stamp: %s number of registers: %u\n", strTimeStamp, (unsigned)s.registers.size());
-
-      
     }
   
     // how many fullseconds left to next readingsLoop cycle 60 sekund
     TickType_t xElapsed = xTaskGetTickCount() - xLastWakeTime;
     TickType_t xTimeToSleep = (xElapsed < xFrequency) ? (xFrequency - xElapsed) : 0;
-
+    Serial.printf("[readingsLoop] Records sent:%d in %d sec. Next send session in %d sec.\n", recordsSent, (xElapsed/1000), (xTimeToSleep/1000));
+    TelnetStream.printf("[readingsLoop] Records sent:%d in %d sec. Next send session in %d sec.\n\r", recordsSent, (xElapsed/1000), (xTimeToSleep/1000));
     // Czekaj pozostały czas (50 s) LUB obudź natychmiast przez xTaskNotifyGive()
     if (ulTaskNotifyTake(pdTRUE, xTimeToSleep) > 0) {
       Serial.printf("[readingsLoop] awake signal arrived and task was resumed\n");

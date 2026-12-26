@@ -36,6 +36,7 @@ struct ESP32Config {
   String mqtt_user;
   String mqtt_password;
   uint16_t mqtt_buf_size;
+  uint16_t mqtt_frequency;        // ms between redings transmission to MQTT 
   String mqtt_topic_lastwill;
   String mqtt_topic_publ_reading;
   String mqtt_topic_publ_log;
@@ -293,6 +294,7 @@ void loadConfig() {
   cfg.mqtt_user       = prefs.getString("mqtt_user", "");
   cfg.mqtt_password   = prefs.getString("mqtt_password", "");
   cfg.mqtt_buf_size   = prefs.getUInt("mqtt_buf_size", 32768);
+  cfg.mqtt_frequency  = prefs.getInt("mqtt_frequency", 300);
   cfg.mqtt_topic_lastwill = String(MQTTtopicPrefix) + "/" + devMAC + "/lastwill";
   cfg.mqtt_topic_publ_reading = String(MQTTtopicPrefix) + "/" + devMAC + "/readings";
   cfg.mqtt_topic_publ_log = String(MQTTtopicPrefix) + "/" + devMAC + "/log";
@@ -304,8 +306,8 @@ void loadConfig() {
   cfg.hp_frequency = prefs.getInt("hp_frequency", 60);
   cfg.hp_query_rerty = prefs.getInt("hp_qry_rerty", 1);
   cfg.hp_model = prefs.getString("hp_model", "");
-  cfg.hp_rxPin = prefs.getInt("hp_rxPin");
-  cfg.hp_txPin = prefs.getInt("hp_txPin");
+  cfg.hp_rxPin = prefs.getInt("hp_rxPin", 36);
+  cfg.hp_txPin = prefs.getInt("hp_txPin", 26);
   size_t hp_keys_len = prefs.getBytesLength("hp_keys");
   Serial.printf("[loadConfig] hp_keys_len = %d\t #items = %d\n", hp_keys_len, hp_keys_len / sizeof(uint32_t));
   //delete[] cfg.hp_keys; // Free previously allocated memory if any
@@ -471,6 +473,7 @@ void saveConfig() {
   prefs.putInt("mqtt_port", cfg.mqtt_port);
   prefs.putString("mqtt_user", cfg.mqtt_user);
   prefs.putString("mqtt_password", cfg.mqtt_password);
+  prefs.putInt("mqtt_frequency", cfg.mqtt_frequency);
   // prefs.putString("mqtt_lastwill", cfg.mqtt_topic_lastwill);
   // prefs.putString("mqtt_pub_read", cfg.mqtt_topic_publ_reading);
   // prefs.putString("mqtt_pub_log", cfg.mqtt_topic_publ_log);
@@ -606,6 +609,7 @@ JsonDocument configToJson(const ESP32Config& c, const char* type = "current", bo
   if (includeSecrets)
     mqtt["password"] = c.mqtt_password;
   mqtt["buf_size"]  = c.mqtt_buf_size;
+  mqtt["frequency"] = c.mqtt_frequency;
 
   JsonObject hp = o["hp"].to<JsonObject>();
   hp["device_id"] = c.hp_device_id;
@@ -658,6 +662,7 @@ void configPrint(ESP32Config x_cfg){
   Serial.printf("mqtt_user:\t%s\n", x_cfg.mqtt_user.c_str());
   Serial.printf("mqtt_password:\t%s\n", x_cfg.mqtt_password.c_str());
   Serial.printf("mqtt_buf_size:\t%d\n", x_cfg.mqtt_buf_size);
+  Serial.printf("mqtt_frequency:\t%d\n", x_cfg.mqtt_frequency);
   Serial.printf("mqtt_topic_lastwill:\t%s\n", x_cfg.mqtt_topic_lastwill.c_str());
   Serial.printf("mqtt_topic_publ_reading:\t%s\n", x_cfg.mqtt_topic_publ_reading.c_str());
   Serial.printf("mqtt_topic_publ_log:\t%s\n", x_cfg.mqtt_topic_publ_log.c_str());
