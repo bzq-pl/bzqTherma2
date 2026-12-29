@@ -121,9 +121,9 @@ public:
             else
               obj["value"] = convResult;      // No Integer, no Float then it's String
           }
-          bzqPrintf(LOG_INFO,"[bzq_readRegistryValues] added reading: ");
+          Serial.printf("[bzq_readRegistryValues] added reading:");
           serializeJson(obj, Serial);
-          bzqPrintf(LOG_INFO,"\n");
+          Serial.printf("\n");
         }
         num++;
       }
@@ -1101,8 +1101,8 @@ public:
 
 private:
   void convertTable300(unsigned char *data, int tableID, char *ret) {
-    if (!quiet)
-      bzqPrintf(LOG_INFO,"Bin Conv %02x with tableID %d \n", data[0], tableID);
+    // if (!quiet)
+    //  bzqPrintf(LOG_INFO,"Bin Conv %02x with tableID %d \n", data[0], tableID);
     char b = 1;
     b = (char)(b << tableID % 10);
     if ((data[0] & b) > 0)

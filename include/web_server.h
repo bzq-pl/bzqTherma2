@@ -88,13 +88,11 @@ void handleApiDeviceConfig() {
   String xSDcardFreeSpace;    
   #if defined(ARDUINO_M5Stack_Core_Basic_v2_7) || defined(ESP32_With_SD_card)
  
-    SPI.begin(SD_SPI_SCK_PIN, SD_SPI_MISO_PIN, SD_SPI_MOSI_PIN, SD_SPI_CS_PIN);
-    if (!SD.begin(SD_SPI_CS_PIN, SPI, 25000000))
-      xSDcardFreeSpace = "[sd] no card";
-    else{
+    if (ensureSD()) {
       xSDcardFreeSpace = String((float)((SD.totalBytes() - SD.usedBytes())/1024/1024),1) + "MB out of total " + String((float)(SD.totalBytes()/1024/1024),1) + "MB";
-      bzqPrintf(LOG_INFO,"[handleApiDeviceConfig] total:%lld\nused:%lld\n", SD.totalBytes(), SD.usedBytes());
-    }
+      bzqPrintf(LOG_INFO,"[handleApiDeviceConfig] total:%lld\tused:%lld\n", SD.totalBytes(), SD.usedBytes());
+    } else 
+      xSDcardFreeSpace = "[sd] no card";
   #else
 
   #endif

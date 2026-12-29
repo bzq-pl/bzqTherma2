@@ -81,7 +81,7 @@ int queryRegistryUnLocked(char regID, unsigned char *buffer, char protocol)
     prep[3] = 0;
     queryLength = 3;
   }
-  bzqPrintf(LOG_INFO,"[queryRegistryUnLocked]:Querying register 0x%02x... ", regID);
+  // bzqPrintf(LOG_INFO,"[queryRegistryUnLocked]:Querying register 0x%02x... ", regID);
   //Sending command to serial
   hpSerial.flush(SERIAL_FLUSH_TX_ONLY); //Prevent possible pending info on the read
   hpSerial.write((uint8_t*) prep, queryLength);

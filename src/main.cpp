@@ -6,7 +6,7 @@ const char *MQTTtopicPrefix = "bzqTherma2";
 unsigned long long xLastScreenActivated = 0;
 unsigned long long xLastRegRead = 0;
 
-const unsigned long MIN_FREE_MEM = 4096;
+const unsigned long MIN_FREE_MEM = 32*1024; //32kB minimal memory level
 
 // variables needed for controling if ESP32 is running with stable config or it shoudl revert to Last Known Good
 const int BOOT_LIMIT = 3;
@@ -96,6 +96,8 @@ void addDeviceStatus(JsonDocument &doc);
 void hpLoop(void *);
 void readingsLoop(void *);
 
+#include "readings.h"
+#include "sd_card.h"
 #include "bzq_OTA.h"
 #include "config.h"
 #include "config_LKG.h"
@@ -103,7 +105,8 @@ void readingsLoop(void *);
 #include "bzq_mqtt.h"
 #include "comm.h"
 #include "converters.h"
-#include "readings.h"
+
+
 
 xConverter converter;
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 10000;
@@ -123,6 +126,8 @@ void setup()
   M5.begin(M5cfg);
   M5.Display.setTextSize(2);
   M5.Display.println("M5 booting ....");
+
+  // sdReady = mountSD();
 
   //listFullNVS();
   loadConfig();
@@ -336,6 +341,22 @@ void hpLoop(void *)
       else {
         bzqPrintf(LOG_INFO,"[hpLoop] avialable memory below limit (%lu). New reaging not stored in RAM!\n", MIN_FREE_MEM);
         // TelnetStream.printf("[hpLoop] avialable memory below limit (%lu). New reaging not stored in RAM!\n\r", MIN_FREE_MEM);
+        std::deque<ReadingSession> batch;
+        if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+          batch.swap(xReadings);                 // queue is now empty
+          xSemaphoreGive(xMutex);
+        }
+        if (!batch.empty()) {
+          char path[32];
+          snprintf(path, sizeof(path), "/rd_%lu.bin", (unsigned long)batch.front().ts);
+          bool saved = ensureSD() && saveReadings(batch, path);
+
+          if (xSemaphoreTake(xMutex, portMAX_DELAY) == pdTRUE) {
+            if (saved) xReadings.push_back(std::move(s));
+            else       xReadings.swap(batch);    // keep the data, drop only the new reading
+            xSemaphoreGive(xMutex);
+          }
+        }
       }
     }
 
@@ -445,7 +466,7 @@ void readingsLoop(void *)
       String x_topic_publ_reading;
       if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
         if (!xReadings.empty()) {
-          s = std::move(xReadings.front());
+          s = xReadings.front();
           x_topic_publ_reading = cfg.mqtt_topic_publ_reading;
           //xReadings.pop_front();
           got = true;
@@ -470,7 +491,7 @@ void readingsLoop(void *)
         String strJsonDoc;
         serializeJsonPretty(doc, strJsonDoc);
         // debug Serialiation
-        bzqPrintf(LOG_INFO,"[readingsLoop] Generated JSON ready to send to MQTT:\n%s\n", strJsonDoc.c_str());
+        // Serial.printf("[readingsLoop] Generated JSON ready to send to MQTT:\n%s\n", strJsonDoc.c_str());
         // send to MQTT
         if (!(mqttIsConnected() || mqttConnect())) {  // this "if" calls mqttIsConnected() first and if returns false
                                                       // then it tries to call mqttConnect()
@@ -480,9 +501,12 @@ void readingsLoop(void *)
         else {
           if (mqttPublish(x_topic_publ_reading, strJsonDoc)) {   // if publish susess then we remove it from queue
             recordsSent++;
+
+            bzqPrintf(LOG_DEBUG, "JSON sent to MQTT - size: %d\n", strJsonDoc.length());
             // below is section removing just sent record. It's important to remove it to avoid 
             if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
-              xReadings.pop_front();
+              if (!xReadings.empty() && xReadings.front().ts == s.ts)  // it's possible that other function in mean tim will flush readings to SD card.
+                xReadings.pop_front();
               xSemaphoreGive(xMutex); // mutex release section
             }
             else
@@ -631,15 +655,29 @@ void ntp_sync()
 
 String readLocalTime()
 {
-  struct tm timeinfo;
-  if (!getLocalTime(&timeinfo))
-    return String("");
+  // struct tm timeinfo;
+  // if (!getLocalTime(&timeinfo))
+  //   return String("");
 
-  char xDateTime_char[31];
-  // formating to 2018-05-28T16:00:13Z
-  //              12345678901234567890
-  strftime(xDateTime_char, sizeof(xDateTime_char), "%Y-%m-%dT%H:%M:%S%Z", &timeinfo);
-  return String(xDateTime_char);
+  // char xDateTime_char[31];
+  // // formating to 2018-05-28T16:00:13Z
+  // //              12345678901234567890
+  // strftime(xDateTime_char, sizeof(xDateTime_char), "%Y-%m-%dT%H:%M:%S%Z", &timeinfo);
+  // return String(xDateTime_char);
+
+  time_t now = time(nullptr);
+  struct tm timeinfo;
+  gmtime_r(&now, &timeinfo);
+
+  if (timeinfo.tm_year <= (2016 - 1900))
+    return String("Local Time not set");              // zegar nieustawiony, bez czekania
+
+  char buf[23];                     // 20 znaków + '\0'
+  // // formating to 2018-05-28T16:00:13CET
+  // //              1234567890123456789012
+  strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &timeinfo);
+  return String(buf);
+
 }
 
 void sendFile(const char *path, const char *type)
@@ -674,7 +712,7 @@ void bzqPrintf(LogLevel level, const char *format, ...)
     return;
   
   char *buffer = (char *)malloc(len + 1);
-  char *buffer_time_stmp = (char *)malloc(len + 1 + 31);
+  char *buffer_time_stmp = (char *)malloc(len + 1 + 35);
   if ((buffer == NULL) || (buffer_time_stmp == NULL))
     return;
 
@@ -683,7 +721,7 @@ void bzqPrintf(LogLevel level, const char *format, ...)
   va_start(args, format);
   vsnprintf(buffer, len + 1, format, args);
   va_end(args);
-  snprintf(buffer_time_stmp, len + 1 + 31, "%s: %s", readLocalTime().c_str(), buffer);
+  snprintf(buffer_time_stmp, len + 1 + 35, "%s: %s", readLocalTime().c_str(), buffer);
   
   // A. Wszystko wysyłamy na Serial (idealne do deweloperki)
   Serial.print(buffer_time_stmp);
