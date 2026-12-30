@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bzqTherma2 - SD card</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="card">
+<h2>SD card content</h2>
+
+<p class="info">Folder: <span id="path" style="font-weight:bold;">/</span></p>
+<p class="info" id="space"></p>
+<p class="hint" id="status">Loading...</p>
+
+<table class="file-table">
+  <thead><tr><th>Name</th><th>Size</th><th>Modified</th></tr></thead>
+  <tbody id="files"></tbody>
+</table>
+
+<button type="button" class="btn-primary" id="refresh">Refresh</button>
+<a class="link" href="/config-device">Back to device setup</a>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+
+// the current folder is kept in the URL (#/logs), so the browser Back button works
+function currentPath() {
+  try { return decodeURIComponent(location.hash.slice(1)) || '/'; }
+  catch (e) { return '/'; }
+}
+
+function join(dir, name) {
+  return (dir === '/' ? '' : dir) + '/' + name;
+}
+
+function fmtSize(bytes) {
+  const units = ['B', 'kB', 'MB', 'GB'];
+  let i = 0;
+  while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+  return (i ? bytes.toFixed(1) : bytes) + ' ' + units[i];
+}
+
+function fmtDate(t) {
+  // files written before the clock was set carry a 1970/1980 date
+  return t > 946684800 ? new Date(t * 1000).toLocaleString() : '-';
+}
+
+function addRow(name, size, date, target) {
+  const tr = document.createElement('tr');
+  const first = document.createElement('td');
+  if (target !== null) {
+    const a = document.createElement('a');
+    a.href = '#' + encodeURIComponent(target);
+    a.textContent = name;
+    first.appendChild(a);
+  } else {
+    first.textContent = name;     // textContent: file names are never read as HTML
+  }
+  tr.appendChild(first);
+  for (const text of [size, date]) {
+    const td = document.createElement('td');
+    td.textContent = text;
+    tr.appendChild(td);
+  }
+  $('files').appendChild(tr);
+}
+
+let request = 0;                  // ignore answers that arrive after a newer request
+
+async function load() {
+  const id = ++request;
+  const path = currentPath();
+  $('path').textContent = path;
+  $('space').textContent = '';
+  $('status').className = 'hint';
+  $('status').textContent = 'Loading...';
+  $('files').replaceChildren();
+
+  try {
+    const res = await fetch('/api/sd-list?path=' + encodeURIComponent(path));
+    const data = await res.json();
+    if (id !== request) return;
+    if (!data.ok) throw new Error(data.error);
+
+    $('space').textContent = 'Free: ' + fmtSize(data.total - data.used) + ' of ' + fmtSize(data.total);
+
+    if (path !== '/')
+      addRow('..', '', '', path.slice(0, path.lastIndexOf('/')) || '/');
+
+    // folders first, then by name
+    data.entries.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name, undefined, {numeric: true}));
+    for (const e of data.entries)
+      addRow((e.dir ? '\u{1F4C1} ' : '') + e.name,
+             e.dir ? '' : fmtSize(e.size),
+             fmtDate(e.time),
+             e.dir ? join(path, e.name) : null);
+
+    $('status').textContent = data.entries.length ? data.entries.length + ' item(s)' : 'Folder is empty';
+  } catch (e) {
+    if (id !== request) return;
+    $('status').className = 'hp-error';
+    $('status').textContent = 'Cannot read SD card: ' + e.message;
+  }
+}
+
+window.addEventListener('hashchange', load);
+$('refresh').addEventListener('click', load);
+load();
+</script>
+</body>
+</html>

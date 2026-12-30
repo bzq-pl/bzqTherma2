@@ -15,6 +15,7 @@ void handleConfigWiFiPage();
 void handleConfigMQTTPage();
 void handleConfigHP();
 void handleConfigErase();
+void handleSDCardPage();
 void handleSaveDevice();
 void handleSaveHP();
 void handleSaveWiFi();
@@ -23,6 +24,7 @@ void handleApiDeviceConfig();
 void handleApiWifiConfig();
 void handleApiMQTTConfig();
 void handleApiHPConfig();
+void handleApiSDList();
 void handleTestMQTT();
 void handleReset();
 void handleNotFound();
@@ -34,6 +36,7 @@ void registerCommonRoutes() {
   server.on("/config-wifi", handleConfigWiFiPage);
   server.on("/config-mqtt", handleConfigMQTTPage);
   server.on("/config-erase", handleConfigErase);
+  server.on("/sd-card", handleSDCardPage);
   server.on("/save-device", HTTP_POST, handleSaveDevice);
   server.on("/save-hp", HTTP_POST, handleSaveHP);
   server.on("/save-wifi", HTTP_POST, handleSaveWiFi);
@@ -42,6 +45,7 @@ void registerCommonRoutes() {
   server.on("/api/wifi-config", handleApiWifiConfig);
   server.on("/api/mqtt-config", handleApiMQTTConfig);
   server.on("/api/hp-config", handleApiHPConfig);
+  server.on("/api/sd-list", handleApiSDList);
   server.on("/test-mqtt", HTTP_POST, handleTestMQTT);
   server.on("/reset", handleReset);
   server.serveStatic("/style.css", LittleFS, "/style.css");
@@ -73,6 +77,10 @@ void handleConfigHP() {
   sendFile("/hp-config.html");
 }
 
+void handleSDCardPage() {
+  sendFile("/sd-card.html");
+}
+
 void handleConfigErase(){
   clearConfig();
   ESP.restart();
@@ -88,11 +96,16 @@ void handleApiDeviceConfig() {
   String xSDcardFreeSpace;    
   #if defined(ARDUINO_M5Stack_Core_Basic_v2_7) || defined(ESP32_With_SD_card)
  
-    if (ensureSD()) {
+    if (!sdLock()) {
+      xSDcardFreeSpace = "[sd] busy";
+    } else if (ensureSD()) {
       xSDcardFreeSpace = String((float)((SD.totalBytes() - SD.usedBytes())/1024/1024),1) + "MB out of total " + String((float)(SD.totalBytes()/1024/1024),1) + "MB";
       bzqPrintf(LOG_INFO,"[handleApiDeviceConfig] total:%lld\tused:%lld\n", SD.totalBytes(), SD.usedBytes());
-    } else 
+      sdUnlock();
+    } else {
       xSDcardFreeSpace = "[sd] no card";
+      sdUnlock();
+    }
   #else
 
   #endif
@@ -166,6 +179,67 @@ void handleApiHPConfig() {
   json += "}";
   bzqPrintf(LOG_INFO,"[handleApiHPConfig] json: %s\n", json.c_str());
   server.send(200, "application/json", json);
+}
+
+// GET /api/sd-list?path=/some/folder
+// {"ok":true,"total":n,"used":n,"entries":[{"name":"..","dir":false,"size":n,"time":n}]}
+// Sent in chunks, so a folder with many files does not need one big String in RAM.
+void handleApiSDList() {
+#if defined(ARDUINO_M5Stack_Core_Basic_v2_7) || defined(ESP32_With_SD_card)
+  String path = server.hasArg("path") ? server.arg("path") : String("/");
+  if (!path.startsWith("/") || path.indexOf("..") >= 0) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"bad path\"}");
+    return;
+  }
+  if (!sdLock()) {
+    server.send(503, "application/json", "{\"ok\":false,\"error\":\"SD card busy\"}");
+    return;
+  }
+  if (!ensureSD()) {
+    sdUnlock();
+    server.send(200, "application/json", "{\"ok\":false,\"error\":\"no card\"}");
+    return;
+  }
+  File dir = SD.open(path.c_str());
+  if (!dir || !dir.isDirectory()) {
+    if (dir) dir.close();
+    sdUnlock();
+    server.send(404, "application/json", "{\"ok\":false,\"error\":\"folder not found\"}");
+    return;
+  }
+
+  char head[96];
+  snprintf(head, sizeof(head), "{\"ok\":true,\"total\":%llu,\"used\":%llu,\"entries\":[",
+           (unsigned long long)SD.totalBytes(), (unsigned long long)SD.usedBytes());
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server.send(200, "application/json", head);
+
+  String chunk;
+  chunk.reserve(1200);
+  bool first = true;
+  // mountSD() allows only 1 open file: close each entry before opening the next one
+  for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+    if (!first) chunk += ",";
+    first = false;
+    chunk += "{\"name\":\"" + jsonEscape(f.name()) + "\",";
+    chunk += "\"dir\":" + String(f.isDirectory() ? "true" : "false") + ",";
+    chunk += "\"size\":" + String((unsigned long)f.size()) + ",";
+    chunk += "\"time\":" + String((unsigned long)f.getLastWrite()) + "}";
+    f.close();
+    if (chunk.length() >= 1024) {
+      server.sendContent(chunk);
+      chunk = "";
+    }
+  }
+  dir.close();
+  sdUnlock();
+
+  chunk += "]}";
+  server.sendContent(chunk);
+  server.sendContent("");          // empty chunk ends the response
+#else
+  server.send(200, "application/json", "{\"ok\":false,\"error\":\"this board has no SD card support\"}");
+#endif
 }
 
 void handleSaveDevice() {

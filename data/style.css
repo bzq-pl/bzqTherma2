@@ -63,3 +63,10 @@ details.hp-group>summary .cnt{margin-left:auto;font-weight:normal;font-size:13px
   .reglist label.row{flex-wrap:wrap;}
   .reglist label.row .meta{width:100%;padding-left:26px;}
 }
+
+/* ---- SD card file list (sd-card.html) ---- */
+.file-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px;}
+.file-table th,.file-table td{padding:6px 4px;border-bottom:1px solid #eee;text-align:left;vertical-align:top;}
+.file-table th:nth-child(2),.file-table td:nth-child(2){text-align:right;white-space:nowrap;}
+.file-table td:first-child{word-break:break-all;}
+.file-table td:last-child{color:#888;font-size:12px;}

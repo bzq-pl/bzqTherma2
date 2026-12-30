@@ -121,9 +121,9 @@ public:
             else
               obj["value"] = convResult;      // No Integer, no Float then it's String
           }
-          Serial.printf("[bzq_readRegistryValues] added reading:");
-          serializeJson(obj, Serial);
-          Serial.printf("\n");
+          // Serial.printf("[bzq_readRegistryValues] added reading:");
+          // serializeJson(obj, Serial);
+          // Serial.printf("\n");
         }
         num++;
       }

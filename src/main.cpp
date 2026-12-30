@@ -6,7 +6,8 @@ const char *MQTTtopicPrefix = "bzqTherma2";
 unsigned long long xLastScreenActivated = 0;
 unsigned long long xLastRegRead = 0;
 
-const unsigned long MIN_FREE_MEM = 32*1024; //32kB minimal memory level
+//const unsigned long MIN_FREE_MEM = 32*1024; //32kB minimal memory level
+const unsigned long MIN_FREE_MEM = 128*1024; //32kB minimal memory level
 
 // variables needed for controling if ESP32 is running with stable config or it shoudl revert to Last Known Good
 const int BOOT_LIMIT = 3;
@@ -50,6 +51,8 @@ When you finish: git add ., git commit -m "...", git push
 #define SD_SPI_SCK_PIN 18
 #define SD_SPI_MISO_PIN 19
 #define SD_SPI_MOSI_PIN 23
+static const size_t MAX_SESSIONS_PER_FILE = 50;
+static const size_t RD_HEADER_SIZE = 4 + 1 + 4; // "RDNG" + version + sessionCount
 
 // #define BTN_A 39
 // #define BTN_A 38
@@ -74,8 +77,12 @@ SemaphoreHandle_t xMutex = xSemaphoreCreateMutex();              // semaphore to
 SemaphoreHandle_t xMqttMutex = xSemaphoreCreateRecursiveMutex(); // semaphore to control prallel oprtation on MQTT client.
                                                                  // only one PubSubClient operation can be execute in muulit-thread software
 SemaphoreHandle_t xCfgMutex = xSemaphoreCreateRecursiveMutex();   // protects cfg, hp_registers, registryIDs
+SemaphoreHandle_t xSdMutex = xSemaphoreCreateMutex();                   // one task at a time on the SD card
+
 bool cfgLock(TickType_t wait = pdMS_TO_TICKS(1000)) { return xSemaphoreTakeRecursive(xCfgMutex, wait) == pdTRUE; }
-void cfgUnlock() { xSemaphoreGiveRecursive(xCfgMutex); }                                                                 
+void cfgUnlock() { xSemaphoreGiveRecursive(xCfgMutex); }     
+bool sdLock(TickType_t wait = pdMS_TO_TICKS(5000)) { return xSemaphoreTake(xSdMutex, wait) == pdTRUE; }
+void sdUnlock() { xSemaphoreGive(xSdMutex); }                                                            
 
 // put function declarations here:
 String jsonEscape(const String &s);
@@ -97,12 +104,13 @@ void hpLoop(void *);
 void readingsLoop(void *);
 
 #include "readings.h"
-#include "sd_card.h"
 #include "bzq_OTA.h"
 #include "config.h"
 #include "config_LKG.h"
-#include "web_server.h"
+bool publishSession(const ReadingSession &s);
 #include "bzq_mqtt.h"
+#include "sd_card.h"
+#include "web_server.h"
 #include "comm.h"
 #include "converters.h"
 
@@ -178,6 +186,7 @@ void setup()
   server.begin();
   xTaskCreate(hpLoop, "heatpump", 8192, nullptr, 1, nullptr);
   xTaskCreate(readingsLoop, "readings", 8192, nullptr, 1, &xTask_readingsLoop);
+  bzqPrintf(LOG_INFO, "[setup] Setup complete. Memory available: %dB\n", ESP.getFreeHeap());
 }
 
 void loop()
@@ -261,6 +270,31 @@ int generateJsonReadings(JsonArray xArray, ReadingSession session)
   return 1;
 }
 
+bool publishSession(const ReadingSession &s){
+  std::time_t raw_time = static_cast<std::time_t>(s.ts);
+  std::tm tmUtc;
+  char strTimeStamp[23];
+  gmtime_r(&raw_time, &tmUtc);
+  strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%dT%H:%M:%SZ", &tmUtc);
+
+  JsonDocument doc;
+  JsonArray regs = doc["registers"].to<JsonArray>();
+  if (!generateJsonReadings(regs, s))
+    return false;
+  doc["timestamp"] = strTimeStamp;
+  addDeviceStatus(doc);
+
+  String json;
+  serializeJsonPretty(doc, json);
+
+  if (!cfgLock())
+    return false;
+  String topic = cfg.mqtt_topic_publ_reading;
+  cfgUnlock();
+
+  return mqttPublish(topic, json);
+}
+
 void hpLoop(void *)
 {
   // local variables to store copies of configuration and reduce time when mutex locks operations on cfg
@@ -307,17 +341,6 @@ void hpLoop(void *)
       } while (1);
       if (n > 0)
         s.registers.push_back({x_registryIDs[i], std::vector<uint8_t>(buff, buff + n)});
-
-// below code is dedicated for decoding read values shoul be moved to readingsLoop()
-/*
-      unsigned char receivedRegistryID = x_protocol == 'S' ? buff[0] : buff[1];
-      if (x_registryIDs[i] == receivedRegistryID) // if replied registerID is coherent with the command
-      {
-        converter.readRegistryValues(buff, cfg.hp_protocol); //process all values from the register
-        updateValues(x_registryIDs[i]);       //add read value to JSON message
-      }
-*/
-      //}
     }
 
     if (!s.registers.empty()) {
@@ -346,20 +369,50 @@ void hpLoop(void *)
           batch.swap(xReadings);                 // queue is now empty
           xSemaphoreGive(xMutex);
         }
-        if (!batch.empty()) {
-          char path[32];
-          snprintf(path, sizeof(path), "/rd_%lu.bin", (unsigned long)batch.front().ts);
-          bool saved = ensureSD() && saveReadings(batch, path);
 
+        if (!batch.empty()) {
+          if (sdLock()) {
+            if (ensureSD())
+              saveInChunks(batch);              // removes what it saved
+            sdUnlock();
+          }
           if (xSemaphoreTake(xMutex, portMAX_DELAY) == pdTRUE) {
-            if (saved) xReadings.push_back(std::move(s));
-            else       xReadings.swap(batch);    // keep the data, drop only the new reading
+            if (batch.empty()) xReadings.push_back(std::move(s));
+            else               xReadings.swap(batch);   // keep the unsaved sessions
             xSemaphoreGive(xMutex);
           }
         }
+/*         
+        if (!batch.empty()) {
+          size_t xNumReadings = batch.size();
+          char path[32];
+          time_t t = batch.front().ts;          // gmtime_r needs a time_t*, ts is uint32_t
+          struct tm tmUtc;
+          gmtime_r(&t, &tmUtc);
+          strftime(path, sizeof(path), "/rd_%Y%m%d%H%M%S.txt", &tmUtc);
+          // bool saved = ensureSD() && saveReadings(batch, path);
+          bool saved = false;
+          if (sdLock()) {
+            saved = ensureSD() && saveReadings(batch, path);
+            sdUnlock();
+          }
+
+          if (xSemaphoreTake(xMutex, portMAX_DELAY) == pdTRUE) {
+            if (saved) {
+              xReadings.push_back(std::move(s));
+              bzqPrintf(LOG_DEBUG, "[hpLoop] %d readings saved in file: %s\n", xNumReadings, path);
+            }
+            else {
+              xReadings.swap(batch);    // keep the data, drop only the new reading
+              bzqPrintf(LOG_DEBUG, "[hpLoop] save ERROR: unsuccessful write to SD Card of %d readings into file %s\n",  xNumReadings, path); 
+            }
+            xSemaphoreGive(xMutex);
+          }
+        }
+ */        
       }
     }
-
+ 
     /*
        xReadings.push_back({
          1763322120,   // ts (placeholder, use your epoch or uptime)
@@ -422,19 +475,21 @@ void hpLoop(void *)
 // stores in SD card
 void readingsLoop(void *)
 {
-  TickType_t xLastWakeTime = xTaskGetTickCount();
   uint32_t x_mqtt_freq = 60;                    // default if the lock fails
-  if (cfgLock(pdMS_TO_TICKS(100))) {
-    x_mqtt_freq = cfg.mqtt_frequency;
-    cfgUnlock();
-  }
-  if (x_mqtt_freq < 1) x_mqtt_freq = 60;        // guard against 0 or garbage
-
-  const TickType_t xFrequency = pdMS_TO_TICKS(x_mqtt_freq * 1000UL);
-  
 
   for (;;)
   {
+    TickType_t xLastWakeTime = xTaskGetTickCount();
+    
+    if (cfgLock(pdMS_TO_TICKS(100))) {
+      x_mqtt_freq = cfg.mqtt_frequency;
+      cfgUnlock();
+    }
+    if (x_mqtt_freq < 1)
+      x_mqtt_freq = 60;        // guard against 0 or garbage
+  
+    const TickType_t xFrequency = pdMS_TO_TICKS(x_mqtt_freq * 1000UL);
+  
     int recordsSent = 0;
     size_t xDequeSize;
     if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { 
@@ -444,103 +499,56 @@ void readingsLoop(void *)
     else 
       xDequeSize = 0;
 
-    bzqPrintf(LOG_INFO,"[readingsLoop] Strating. Available stack: %u B\n", uxTaskGetStackHighWaterMark(NULL));
-    bzqPrintf(LOG_INFO,"[readingsLoop] number of redings to process: %u\n", xDequeSize);
-    // TelnetStream.printf("[readingsLoop] Strating. Available stack: %u B\n\r", uxTaskGetStackHighWaterMark(NULL));
-    // TelnetStream.printf("[readingsLoop] number of redings to process: %u\n\r", xDequeSize);
-
-    // vTaskDelay(pdMS_TO_TICKS(10 * 1000));  // replace this line by dequeue reagins and sending them to MQTT
+    bzqPrintf(LOG_INFO,"[readingsLoop] Strating. Number of redings to process: %u\n", xDequeSize);
     
     for (;;)
     {
-      // 1. online check BEFORE popping
-      // if (!(mqttIsConnected() || mqttConnect())) {  // this "if" calls mqttIsConnected() first and if returns false
-      //                                                // then it tries to call mqttConnect()
-      //   // offline: leave the deque alone (or flush part of it to SD here)
-      //   break;
-      // }
-
-      // 2. pop_front - get oldest record
-      bool got = false;
       ReadingSession s;
-      String x_topic_publ_reading;
-      if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
+      bool got = false;
+      if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
         if (!xReadings.empty()) {
           s = xReadings.front();
-          x_topic_publ_reading = cfg.mqtt_topic_publ_reading;
-          //xReadings.pop_front();
           got = true;
         }
-        xSemaphoreGive(xMutex); // mutex release section
+        xSemaphoreGive(xMutex);
       }
-      if (!got) break;
-      
-      // here goes real proces of reading consumed from queue
-      std::time_t raw_time = static_cast<std::time_t>(s.ts);
-      std::tm *xTimeStamp = localtime(&raw_time);
-      char strTimeStamp[20];
-      strftime(strTimeStamp, sizeof(strTimeStamp), "%Y-%m-%d %H:%M:%S", xTimeStamp);
+      if (!got) {
+        bzqPrintf(LOG_DEBUG, "[readingLoop] nothing to send - xReadings is empty.\n");
+        break;
+      }                              // try again in the next cycle
+      if (!(mqttIsConnected() || mqttConnect())) {
+        bzqPrintf(LOG_DEBUG, "[readingLoop] Queue is not empty but no MQTT connection.\n");
+        break;
+      }                              // try again in the next cycle
+      if (!publishSession(s)) {
+        bzqPrintf(LOG_INFO,"[readingsLoop] MQTT publish failed! ts: %lu\n", (unsigned long)s.ts);
+        break;
+      }                              // try again in the next cycle
+      recordsSent++;
+      bzqPrintf(LOG_DEBUG, "[readingsLoop] JSON sent to MQTT\n");
 
-      // generate JSON document with Array holding values of registers
-      JsonDocument doc;
-      JsonArray xReadRegisters = doc["registers"].to<JsonArray>();
-      
-      if (generateJsonReadings(xReadRegisters, s)) {
-        doc["timestamp"] = strTimeStamp;
-        addDeviceStatus(doc);
-        String strJsonDoc;
-        serializeJsonPretty(doc, strJsonDoc);
-        // debug Serialiation
-        // Serial.printf("[readingsLoop] Generated JSON ready to send to MQTT:\n%s\n", strJsonDoc.c_str());
-        // send to MQTT
-        if (!(mqttIsConnected() || mqttConnect())) {  // this "if" calls mqttIsConnected() first and if returns false
-                                                      // then it tries to call mqttConnect()
-          // offline: leave the deque alone (or flush part of it to SD here)
-          break;
-        }
-        else {
-          if (mqttPublish(x_topic_publ_reading, strJsonDoc)) {   // if publish susess then we remove it from queue
-            recordsSent++;
+      if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+        if (!xReadings.empty() && xReadings.front().ts == s.ts)
+          xReadings.pop_front();
+        xSemaphoreGive(xMutex);
+      } else
+        ; // I don't care here in the code if s record is removed from xReadings
+          // if it's not removed and record will be re-sent to MQTT then
+          // such doubled record will be identified in db
 
-            bzqPrintf(LOG_DEBUG, "JSON sent to MQTT - size: %d\n", strJsonDoc.length());
-            // below is section removing just sent record. It's important to remove it to avoid 
-            if (xSemaphoreTake(xMutex, pdMS_TO_TICKS(10)) == pdTRUE) { // mutex block section
-              if (!xReadings.empty() && xReadings.front().ts == s.ts)  // it's possible that other function in mean tim will flush readings to SD card.
-                xReadings.pop_front();
-              xSemaphoreGive(xMutex); // mutex release section
-            }
-            else
-            ; // I don't care here in the code if s record is removed from xReadings
-              // if it's not removed and record will be re-sent to MQTT then
-              // such doubled record will be identified in db
-          }
-          else {
-            bzqPrintf(LOG_INFO,"[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n", doc["device"], doc["MAC"], doc["timestamp"]);
-            // TelnetStream.printf("[readingsLoop] MQTT publish failed! Device:%s MAC:%s Tiestamp:%s\n\r", doc["device"], doc["MAC"], doc["timestamp"]);
-          }
-          bzqPrintf(LOG_INFO,"[readingsLoop] Dequeued reading record time_stamp: %s\n", strTimeStamp);
-          // TelnetStream.printf("[readingsLoop] Dequeued reading record time_stamp: %s\n\r", strTimeStamp);
-        }
-      }
     }
+    recordsSent += sendStoredFile();        // one file per cycle
   
     // how many fullseconds left to next readingsLoop cycle 60 sekund
     TickType_t xElapsed = xTaskGetTickCount() - xLastWakeTime;
-    TickType_t xTimeToSleep = (xElapsed < xFrequency) ? (xFrequency - xElapsed) : 0;
-    bzqPrintf(LOG_INFO,"[readingsLoop] Records sent:%d in %d sec. Next send session in %d sec.\n", recordsSent, (xElapsed/1000), (xTimeToSleep/1000));
-    // TelnetStream.printf("[readingsLoop] Records sent:%d in %d sec. Next send session in %d sec.\n\r", recordsSent, (xElapsed/1000), (xTimeToSleep/1000));
-    // Czekaj pozostały czas (50 s) LUB obudź natychmiast przez xTaskNotifyGive()
-    if (ulTaskNotifyTake(pdTRUE, xTimeToSleep) > 0) {
-      bzqPrintf(LOG_INFO,"[readingsLoop] awake signal arrived and task was resumed\n");
-      xLastWakeTime = xTaskGetTickCount();
-    }
-    else {
-      bzqPrintf(LOG_INFO,"[readingsLoop] timeout passed and Task will be now executed according to its frequency\n");
-      if (xElapsed < xFrequency)
-        xLastWakeTime = xLastWakeTime + xFrequency;
-      else
-        xLastWakeTime = xTaskGetTickCount();
-    }
+    TickType_t xTimeToSleep = (xElapsed < xFrequency) ? (xFrequency - xElapsed) : pdMS_TO_TICKS(1000);
+    bzqPrintf(LOG_INFO, "[readingsLoop] Records sent: %d in %lu sec. Next session in %lu sec.\n",
+              recordsSent,
+              (unsigned long)(xElapsed / configTICK_RATE_HZ),
+              (unsigned long)(xTimeToSleep / configTICK_RATE_HZ));
+
+    if (ulTaskNotifyTake(pdTRUE, xTimeToSleep) > 0)
+      bzqPrintf(LOG_INFO, "[readingsLoop] Woken by a notification.\n");
   }
   // xTaskDelayUntil(&xLastWakeTime, xFrequency);    // wait for next iteration of task
 }

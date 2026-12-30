@@ -38,7 +38,7 @@ bool mqttConnect() {
   JsonDocument x_LWT_payload;
   
   if (xSemaphoreTakeRecursive(xMqttMutex, pdMS_TO_TICKS(1500)) != pdTRUE) {     // mutex block section
-    bzqPrintf(LOG_DEBUG, "[mqttConnect] xMqttMutex ERROR: ould not get MQTT mutex\n");
+    bzqPrintf(LOG_DEBUG, "[mqttConnect] xMqttMutex ERROR: could not get MQTT mutex\n");
     return false;
   }
   
