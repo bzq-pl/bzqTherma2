@@ -52,7 +52,7 @@ static bool writeValue(File &f, T value) {
 //   register: u8 registryID | u16 length | data[length]
 //
 // usage:
-//   if (ensureSD() && !saveReadings(xReadings, "/readings.bin")) {
+//   if (ensureSD() && !saveReadings(xReadings, "/readings.txt")) {
 //     Serial.println("Saving readings failed");
 //   }
 //
@@ -121,7 +121,7 @@ static bool readValue(File &f, T &value) {       // & : fills the caller's varia
 
 
 // usage:
-//   if (sdReady && loadReadings(xReadings, "/readings.bin")) {
+//   if (sdReady && loadReadings(xReadings, "/readings.txt")) {
 //     Serial.printf("Loaded %u sessions\n", (unsigned)xReadings.size());
 //   }
 bool loadReadings(std::deque<ReadingSession> &readings, const char *path) {
@@ -180,7 +180,7 @@ bool loadReadings(std::deque<ReadingSession> &readings, const char *path) {
 }
 
 /*
-// first /rd_*.bin in the root folder, "" if there is none. Call with the SD lock held.
+// first /rd_*.txt in the root folder, "" if there is none. Call with the SD lock held.
 static String findStoredFile() {
   String found;
   File dir = SD.open("/");
@@ -310,7 +310,7 @@ int sendStoredReadings(int maxSessions) {
 }
  */
 
- // Writes 'batch' as /rd_<ts>.bin files and removes what was saved from it.
+ // Writes 'batch' as /rd_<ts>.txt files and removes what was saved from it.
 // On failure the unsaved sessions stay in 'batch'. Call with the SD lock held.
 bool saveInChunks(std::deque<ReadingSession> &batch) {
   while (!batch.empty()) {
@@ -318,7 +318,11 @@ bool saveInChunks(std::deque<ReadingSession> &batch) {
     std::deque<ReadingSession> chunk(std::make_move_iterator(batch.begin()),
                                      std::make_move_iterator(batch.begin() + n));
     char path[32];
-    snprintf(path, sizeof(path), "/rd_%lu.txt", (unsigned long)chunk.front().ts);
+    time_t t = batch.front().ts;          // gmtime_r needs a time_t*, ts is uint32_t
+    struct tm tmUtc;
+    gmtime_r(&t, &tmUtc);
+    strftime(path, sizeof(path), "/rd_%Y%m%d%H%M%S.txt", &tmUtc);    
+    // snprintf(path, sizeof(path), "/rd_%lu.txt", (unsigned long)chunk.front().ts);
     if (!saveReadings(chunk, path)) {
       std::move(chunk.begin(), chunk.end(), batch.begin());   // give them back
       return false;
@@ -328,7 +332,7 @@ bool saveInChunks(std::deque<ReadingSession> &batch) {
   return true;
 }
 
-// first /rd_*.bin in the root folder, "" if there is none. Call with the SD lock held.
+// first /rd_*.txt in the root folder, "" if there is none. Call with the SD lock held.
 static String findStoredFile() {
   String found;
   File dir = SD.open("/");
